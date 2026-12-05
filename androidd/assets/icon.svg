@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg width="100%" height="100%" viewBox="0 0 1000 1000" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:space="preserve" xmlns:affinity="https://www.affinity.studio/" style="fill-rule:evenodd;clip-rule:evenodd;">
+    <g id="Android" transform="matrix(1.428571,0,0,1.428571,-214.285714,-214.285714)">
+        <g transform="matrix(1,0,0,1,-67,40)">
+            <g id="Background">
+                <path d="M217,460C217,266.83 373.83,110 567,110C760.17,110 917,266.83 917,460C917,653.17 760.17,810 567,810L259,810C247.861,810 237.178,805.575 229.302,797.698C221.425,789.822 217,779.139 217,768L217,460Z" style="fill:url(#_Radial1);"/>
+            </g>
+        </g>
+        <g id="SVGRepo_iconCarrier" transform="matrix(0.823288,0,0,0.823288,153.075934,286.930059)">
+            <g transform="matrix(2.309337,0,0,2.342826,-169.802803,86.297226)">
+                <g id="b75708d097f2188dff6617b0f00f7c43">
+                    <path d="M391.395,146.764L120.606,146.764C123.948,108.186 148.973,74.988 184.998,55.766L159.252,17.962C155.78,12.864 157.09,5.908 162.198,2.437C167.3,-1.034 174.242,0.286 177.731,5.38L205.792,46.612C221.35,41.232 238.238,38.143 256,38.143C273.783,38.143 290.672,41.232 306.229,46.619L334.29,5.395C337.736,0.287 344.7,-1.033 349.802,2.438C354.91,5.909 356.22,12.865 352.748,17.963L327.023,55.767C363.047,74.977 388.055,108.175 391.395,146.764ZM213.865,94.345C213.865,86.072 207.166,79.362 198.896,79.362C190.605,79.362 183.906,86.072 183.906,94.345C183.906,102.614 190.627,109.321 198.896,109.321C207.165,109.321 213.865,102.614 213.865,94.345ZM329.992,94.345C329.992,86.072 323.27,79.362 315.002,79.362C306.711,79.362 300.032,86.072 300.032,94.345C300.032,102.614 306.711,109.321 315.002,109.321C323.271,109.321 329.992,102.614 329.992,94.345Z" style="fill:white;fill-rule:nonzero;stroke:white;stroke-width:6.58px;"/>
+                </g>
+            </g>
+        </g>
+    </g>
+    <defs>
+        <radialGradient id="_Radial1" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(700,0,0,700,217,460)"><stop offset="0" style="stop-color:rgb(120,194,87);stop-opacity:1"/><stop offset="1" style="stop-color:rgb(57,186,0);stop-opacity:1"/></radialGradient>
+    </defs>
+</svg>
