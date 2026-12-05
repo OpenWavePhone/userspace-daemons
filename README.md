@@ -26,7 +26,7 @@ These daemons build inside an OpenWave OS tree, where this repository is the
 shared sources, so a clone of this repository on its own does not build.
 
 ```sh
-git submodule update --init userspace/sdk userspace/daemons
+git submodule update --init userspace/sdk userspace/daemons OceanLauncher
 ```
 
 `./build-openwave userspace` builds and installs everything. To build only the
