@@ -1,0 +1,14 @@
+NAME := connectivityd
+include ../common.mk
+
+WARNINGS := $(CHECKED)
+CPPFLAGS_$(NAME) := -I$(SYSROOT)/usr/include/libnm $(GLIB_CFLAGS)
+
+all: $(OUT)/connectivityd
+
+$(OUT)/connectivityd: $(call objects,main.c service.c dbus.c network_manager.c hostname.c wifi.c wifi_profiles.c wifi_operations.c bluetooth.c bluetooth_agent.c)
+	$(CC) $^ -o $@ $(RPATH) -lopenwave-identity -lnm $(GLIB_LIBS) -lopenwave-xml
+
+install: all
+	$(PROGRAM) $(OUT)/connectivityd $(SERVICES)/connectivityd
+	$(DATA) $(DBUS_CONFIG)/org.openwave.Connectivity.conf $(DBUS_SYSTEM)/org.openwave.Connectivity.conf

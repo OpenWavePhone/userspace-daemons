@@ -1,0 +1,14 @@
+NAME := audiod
+include ../common.mk
+
+WARNINGS := $(CHECKED)
+CPPFLAGS_$(NAME) := -I$(SYSROOT)/usr/include/wireplumber-0.5 -I$(SYSROOT)/usr/include/pipewire-0.3 -I$(SYSROOT)/usr/include/spa-0.2 $(GLIB_CFLAGS)
+
+all: $(OUT)/audiod
+
+$(OUT)/audiod: $(call objects,main.c)
+	$(CC) $^ -o $@ $(RPATH) -lopenwave-xml -lwireplumber-0.5 -lpipewire-0.3 $(GLIB_LIBS)
+
+install: all
+	$(PROGRAM) $(OUT)/audiod $(SERVICES)/audiod
+	$(DATA) $(DBUS_CONFIG)/org.openwave.Audio.conf $(DBUS_SYSTEM)/org.openwave.Audio.conf
