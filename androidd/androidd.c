@@ -75,7 +75,7 @@ static gboolean write_start_on_boot(gboolean enabled, GError **error)
 static gboolean manager_running(void)
 {
     int status = 0;
-    char *argv[] = {"/sbin/rc-service", "waydroid", "status", NULL};
+    char *argv[] = {"/usr/bin/systemctl", "--quiet", "is-active", "waydroid.service", NULL};
     if (!g_spawn_sync(NULL, argv, NULL, G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL,
                       NULL, NULL, NULL, NULL, &status, NULL))
         return FALSE;
@@ -146,7 +146,7 @@ static void operation_finished(GObject *source, GAsyncResult *result, gpointer d
 static void run_operation(Agent *agent, const char *operation)
 {
     const char *start[] = {START_SCRIPT, NULL};
-    const char *stop[] = {"/sbin/rc-service", "waydroid", "stop", NULL};
+    const char *stop[] = {"/usr/bin/systemctl", "stop", "waydroid.service", NULL};
     const gboolean starting = !strcmp(operation, "start");
     g_autoptr(GError) error = NULL;
     g_autoptr(GSubprocessLauncher) launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_SILENCE

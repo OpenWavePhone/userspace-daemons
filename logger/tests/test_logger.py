@@ -57,7 +57,7 @@ class Logger(unittest.TestCase):
         state.mkdir(exist_ok=True)
         self.daemon = subprocess.Popen([str(self.bin / 'loggerd'), '--socket', str(self.socket),
                                         '--directory', str(self.directory), '--sync-ms', '10',
-                                        '--kmsg', 'none', '--openrc', 'none', '--state', str(state), *extra],
+                                        '--kmsg', 'none', '--state', str(state), *extra],
                                        stderr=subprocess.PIPE, text=True)
         deadline = time.monotonic() + 5
         while not self.socket.exists():
@@ -317,22 +317,6 @@ class Logger(unittest.TestCase):
         os.close(writer)
         shown = self.ctl('--source', 'kernel', '--code', 'selinux.denied')
         self.assertIn('bluetoothd [bluetooth] was denied { create } on bluetooth_socket', shown.stdout)
-
-    def test_failed_openrc_services_are_recorded_once(self):
-        openrc = self.work / 'openrc'
-        openrc.mkdir()
-        self.start('--openrc', str(openrc))
-        (openrc / 'failed').mkdir()
-        (openrc / 'failed' / 'bluetooth').symlink_to('/etc/init.d/bluetooth')
-        records = self.wait_for(lambda r: any(x['code'] == 'service.failed' for x in r))
-        failed = [x for x in records if x['code'] == 'service.failed']
-        self.assertEqual([(x['source'], x['stage'], x['severity']) for x in failed], [('openrc', 'bluetooth', 'error')])
-        (openrc / 'failed' / 'audiod').symlink_to('/etc/init.d/audiod')
-        self.wait_for(lambda r: sum(x['code'] == 'service.failed' for x in r) == 2)
-        self.stop()
-        self.start('--openrc', str(openrc))
-        time.sleep(0.5)
-        self.assertEqual(sum(x['code'] == 'service.failed' for x in self.records()), 2)
 
     def test_full_disk_drops_events_and_recovers(self):
         if not shutil.which('unshare'):

@@ -223,18 +223,20 @@ static gboolean prepare_directory(Service *service, guint uid, const char *publi
     char *directory = at_root(service, public_dir);
     gboolean okay = g_mkdir_with_parents(directory, 0755) == 0;
     if (okay && g_str_equal(service->root, "/")) {
-        okay = chown(parent, 0, 0) == 0 && chmod(parent, 0755) == 0
-            && chown(base, 0, 0) == 0 && chmod(base, 0755) == 0;
+        okay = chown(parent, geteuid(), getegid()) == 0 && chmod(parent, 0755) == 0
+            && chown(base, geteuid(), getegid()) == 0 && chmod(base, 0755) == 0;
         if (okay && uid != 0) {
             char *users = at_root(service, WALLPAPER_DIR "/users");
             struct stat info;
-            okay = chown(users, 0, 0) == 0 && chmod(users, 0755) == 0
+            okay = chown(users, geteuid(), getegid()) == 0 && chmod(users, 0755) == 0
                 && !lstat(directory, &info) && S_ISDIR(info.st_mode)
-                && info.st_uid == 0 && chmod(directory, 0700) == 0;
+                && info.st_uid == geteuid() && chmod(directory, 0700) == 0;
             g_free(users);
         }
     }
+    int failure = okay ? 0 : errno;
     g_free(parent); g_free(base); g_free(directory);
+    errno = failure;
     return okay;
 }
 
@@ -625,10 +627,10 @@ static gboolean prepare_appearance_directory(Service *service, const char *store
         char *parent = at_root(service, "/var/openwave");
         char *base = at_root(service, APPEARANCE_DIR);
         char *users = at_root(service, APPEARANCE_DIR "/users");
-        okay = chown(parent, 0, 0) == 0 && chmod(parent, 0755) == 0
-            && chown(base, 0, 0) == 0 && chmod(base, 0755) == 0
-            && chown(users, 0, 0) == 0 && chmod(users, 0755) == 0
-            && chown(directory, 0, 0) == 0 && chmod(directory, 0755) == 0;
+        okay = chown(parent, geteuid(), getegid()) == 0 && chmod(parent, 0755) == 0
+            && chown(base, geteuid(), getegid()) == 0 && chmod(base, 0755) == 0
+            && chown(users, geteuid(), getegid()) == 0 && chmod(users, 0755) == 0
+            && chown(directory, geteuid(), getegid()) == 0 && chmod(directory, 0755) == 0;
         g_free(parent); g_free(base); g_free(users);
     }
     g_free(directory);
@@ -1031,7 +1033,7 @@ int main(int argc, char **argv)
         return 1;
     }
     if (!prepare_directory(&service, 0, WALLPAPER_DIR)) {
-        g_printerr("wallpaperagentd: cannot secure wallpaper storage\n");
+        g_printerr("wallpaperagentd: cannot secure wallpaper storage: %s\n", g_strerror(errno));
         return 1;
     }
     GDBusNodeInfo *node = openwave_xml_load_dbus_interface(INTERFACE, &error);

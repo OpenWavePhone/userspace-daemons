@@ -1,0 +1,16 @@
+[Unit]
+Description=OpenWave connectivity service
+Requires=dbus.socket openwave-identityd.socket NetworkManager.service
+After=dbus.service openwave-identityd.socket NetworkManager.service openwave-ocean.service
+
+[Service]
+Type=dbus
+BusName=org.openwave.Connectivity
+ExecStartPre=/System/Services/openwave-register-service-identity --invalidate connectivityd
+ExecStart=/System/Services/connectivityd
+ExecStartPost=/System/Services/openwave-register-service-identity connectivityd
+ExecStopPost=-/System/Services/openwave-register-service-identity --invalidate connectivityd
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

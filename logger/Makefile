@@ -34,3 +34,10 @@ install: all
 	$(PROGRAM) $(OUT)/loggerctl $(SERVICES)/loggerctl
 	$(PROGRAM) $(OUT)/diagbridge $(SERVICES)/diagbridge
 	install -d -m 0700 $(DESTDIR)/var/log/openwave
+	$(DATA) loggerd.service $(SYSTEMD_SYSTEM)/loggerd.service
+	mkdir -p $(SYSTEMD_SYSTEM)/multi-user.target.wants
+	ln -sfn ../loggerd.service $(SYSTEMD_SYSTEM)/multi-user.target.wants/loggerd.service
+	$(DATA) loggerd.tmpfiles.conf $(DESTDIR)/usr/lib/tmpfiles.d/openwave-logger.conf
+	$(DATA) diagbridge.service $(SYSTEMD_SYSTEM)/diagbridge.service
+	mkdir -p $(SYSTEMD_SYSTEM)/multi-user.target.wants
+	ln -sfn ../diagbridge.service $(SYSTEMD_SYSTEM)/multi-user.target.wants/diagbridge.service

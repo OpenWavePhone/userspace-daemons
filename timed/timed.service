@@ -1,0 +1,13 @@
+[Unit]
+Description=OpenWave time service
+Requires=dbus.socket
+After=dbus.service
+
+[Service]
+Type=dbus
+BusName=org.openwave.Time
+ExecStart=/System/Services/timed
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

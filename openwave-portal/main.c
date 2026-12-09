@@ -17,6 +17,7 @@
 #include <linux/openat2.h>
 #include <dirent.h>
 
+#define DIRECTORY_STORE "/var/lib/openwave-portal/directories.ini"
 #define BUS "org.openwave.portal"
 #define PATH "/org/openwave/portal/FileChooser"
 #define IFACE "org.openwave.portal.FileChooser"
@@ -647,10 +648,10 @@ static gboolean valid_options(GVariant *options)
 
 static GKeyFile *directory_store(void)
 {
-    const char *path = "/var/lib/openwave/portal-directories.ini";
+    const char *path = DIRECTORY_STORE;
     struct stat st; GKeyFile *file = g_key_file_new();
     if (!lstat(path, &st)) {
-        if (!S_ISREG(st.st_mode) || st.st_uid || (st.st_mode & 0077) || st.st_nlink != 1 || st.st_size > 1048576
+        if (!S_ISREG(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 0077) || st.st_nlink != 1 || st.st_size > 1048576
             || !g_key_file_load_from_file(file, path, 0, NULL)) { g_key_file_unref(file); return NULL; }
     } else if (errno != ENOENT) { g_key_file_unref(file); return NULL; }
     gsize count; char **groups = g_key_file_get_groups(file, &count);
@@ -706,8 +707,8 @@ static char *remember_directory(Service *service, Request *request)
     g_key_file_set_string(file, token, "Path", path);
     g_key_file_set_uint64(file, token, "Device", st.st_dev); g_key_file_set_uint64(file, token, "Inode", st.st_ino);
     gsize serialized = 0; char *contents = g_key_file_to_data(file, &serialized, NULL); g_free(contents);
-    okay = serialized <= 1048576 && g_key_file_save_to_file(file, "/var/lib/openwave/portal-directories.ini", NULL)
-        && !chmod("/var/lib/openwave/portal-directories.ini", 0600);
+    okay = serialized <= 1048576 && g_key_file_save_to_file(file, DIRECTORY_STORE, NULL)
+        && !chmod(DIRECTORY_STORE, 0600);
     g_key_file_unref(file); (void)service;
     if (!okay) g_clear_pointer(&token, g_free);
     return token;
@@ -1199,6 +1200,12 @@ static void name_owner_changed(GDBusConnection *bus, const char *sender,
 
 static const GDBusInterfaceVTable vtable = { .method_call = method_call };
 
+static void name_lost(GDBusConnection *, const char *name, gpointer data)
+{
+    g_printerr("openwave-portal: lost or could not acquire %s\n", name);
+    g_main_loop_quit(((Service *) data)->loop);
+}
+
 int main(int argc, char **argv)
 {
     if (geteuid() == 0 && setgroups(0, NULL)) {
@@ -1234,7 +1241,7 @@ int main(int argc, char **argv)
         "org.freedesktop.DBus", "NameOwnerChanged", "/org/freedesktop/DBus",
         NULL, G_DBUS_SIGNAL_FLAGS_NONE, name_owner_changed, &service, NULL);
     g_bus_own_name_on_connection(service.bus, BUS, G_BUS_NAME_OWNER_FLAGS_NONE,
-                                 NULL, NULL, NULL, NULL);
+                                 NULL, name_lost, &service, NULL);
     g_main_loop_run(service.loop);
     return 0;
 }

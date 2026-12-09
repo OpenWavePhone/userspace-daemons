@@ -13,3 +13,6 @@ $(OUT)/permissiond: $(call objects,$(SOURCES))
 install: all
 	$(PROGRAM) $(OUT)/permissiond $(SERVICES)/permissiond
 	$(DATA) $(DBUS_CONFIG)/org.openwave.Permissions.conf $(DBUS_SYSTEM)/org.openwave.Permissions.conf
+	$(DATA) permissiond.service $(SYSTEMD_SYSTEM)/permissiond.service
+	mkdir -p $(SYSTEMD_SYSTEM)/multi-user.target.wants
+	ln -sfn ../permissiond.service $(SYSTEMD_SYSTEM)/multi-user.target.wants/permissiond.service

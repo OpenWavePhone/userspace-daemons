@@ -30,6 +30,8 @@ DBUS_SYSTEM := $(DESTDIR)/usr/share/dbus-1/system.d
 DBUS_SESSION := $(DESTDIR)/usr/share/dbus-1/services
 PROGRAM := install -D -m 0755
 DATA := install -D -m 0644
+SYSTEMD_SYSTEM := $(DESTDIR)/usr/lib/systemd/system
+SYSTEMD_USER := $(DESTDIR)/usr/lib/systemd/user
 
 objects = $(addprefix $(OUT)/,$(addsuffix .o,$(basename $(1))))
 

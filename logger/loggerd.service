@@ -1,0 +1,13 @@
+[Unit]
+Description=OpenWave Logger
+RequiresMountsFor=/var/log/openwave
+Before=appd.service permissiond.service openwave-ocean.service
+
+[Service]
+Type=simple
+ExecStart=/System/Services/loggerd
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

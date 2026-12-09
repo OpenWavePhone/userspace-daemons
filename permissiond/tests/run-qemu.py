@@ -28,8 +28,8 @@ def main():
     if image.exists():
         parser.error('The test image must not already exist')
     OUT.mkdir(parents=True, exist_ok=True)
-    run([ROOT / 'build-openwave', 'kernel'], 'kernel.log')
-    run([ROOT / 'build-openwave', 'userspace'], 'build.log')
+    run(['bash', ROOT / 'scripts/steps/kernel.sh'], 'kernel.log')
+    run(['bash', ROOT / 'scripts/steps/userspace.sh'], 'build.log')
     run(['cmake', '-S', ROOT / 'userspace/daemons/permissiond/tests', '-B', TESTS, '-G', 'Ninja',
          '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_TOOLCHAIN_FILE=' + str(SDK / ('cmake/openwave-' + TRIPLE.split('-')[0] + '.cmake'))], 'configure-tests.log')
     run(['cmake', '--build', TESTS, '--parallel', '3'], 'build-tests.log')
@@ -56,7 +56,7 @@ def main():
     (OUT / 'audio.conf').write_text('context.objects = [\n'
         ' { factory = adapter args = { factory.name = support.null-audio-sink node.name = qa-playback media.class = Audio/Sink audio.position = [ FL FR ] } }\n'
         ' { factory = adapter args = { factory.name = support.null-audio-sink node.name = qa-capture media.class = Audio/Source audio.position = [ FL FR ] } }\n]\n')
-    run([ROOT / 'build-openwave', 'image', ROOT / 'rootfs', image], 'image.log')
+    run(['bash', ROOT / 'scripts/make-image.sh', ROOT / 'rootfs', image], 'image.log')
     commands = ['mkdir /Data/Users/root/Documents', 'sif /Data/Users/root/Documents mode 040755',
                 'mkdir /etc/pipewire', 'mkdir /etc/pipewire/pipewire.conf.d']
     for source, target, mode, replace in [

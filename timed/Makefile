@@ -12,3 +12,6 @@ $(OUT)/timed: $(call objects,main.c)
 install: all
 	$(PROGRAM) $(OUT)/timed $(SERVICES)/timed
 	$(DATA) $(DBUS_CONFIG)/org.openwave.Time.conf $(DBUS_SYSTEM)/org.openwave.Time.conf
+	$(DATA) timed.service $(SYSTEMD_SYSTEM)/timed.service
+	mkdir -p $(SYSTEMD_SYSTEM)/multi-user.target.wants
+	ln -sfn ../timed.service $(SYSTEMD_SYSTEM)/multi-user.target.wants/timed.service

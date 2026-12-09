@@ -1,0 +1,16 @@
+[Unit]
+Description=OpenWave audio policy service
+Requires=dbus.socket user@1000.service
+After=dbus.service user@1000.service openwave-ocean.service
+
+[Service]
+Type=simple
+Group=ocean
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+ExecStart=/System/Services/audiod
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

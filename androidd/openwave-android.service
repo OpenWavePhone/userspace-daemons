@@ -1,0 +1,17 @@
+[Unit]
+Description=OpenWave Android support agent
+Requires=dbus.socket openwave-identityd.socket
+After=dbus.socket openwave-identityd.socket openwave-ocean.service
+
+[Service]
+Type=dbus
+BusName=org.openwave.Android
+ExecStartPre=/System/Services/openwave-register-service-identity --invalidate android
+ExecStart=/usr/libexec/openwave-android-agent
+ExecStartPost=/System/Services/openwave-register-service-identity android
+ExecStopPost=-/System/Services/openwave-register-service-identity --invalidate android
+Restart=on-failure
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

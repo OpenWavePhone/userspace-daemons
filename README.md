@@ -25,12 +25,16 @@ These daemons build inside an OpenWave OS tree, where this repository is the
 `userspace/daemons` submodule. They use the tree's SDK, configuration files and
 shared sources, so a clone of this repository on its own does not build.
 
+In the OpenWave OS tree, fetch every submodule and source at its pinned version:
+
 ```sh
-git submodule update --init userspace/sdk userspace/daemons OceanLauncher
+ninja sync
 ```
 
-`./build-openwave userspace` builds and installs everything. To build only the
-daemons once the SDK is installed:
+`ninja userspace` then builds and installs the daemons along with the
+system apps. It needs a toolchain and target system root that are already built;
+building those from a fresh clone does not work yet. To build only the daemons
+once the SDK is installed:
 
 ```sh
 source env.sh --build

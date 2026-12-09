@@ -75,19 +75,20 @@ static gboolean trusted_renderer(Service *s, const char *sender)
 {
     guint uid = 0, pid = 0;
     if (!credentials(s, sender, &uid, &pid)) return FALSE;
+    gboolean okay = TRUE;
 #ifdef PROMPTD_TESTING
     if (uid != getuid()) return FALSE;
+    char *expected = NULL;
+    if (!g_file_get_contents(s->renderer_pidfile, &expected, NULL, NULL)) return FALSE;
+    char *end = NULL;
+    guint64 registered_pid = g_ascii_strtoull(expected, &end, 10);
+    okay = end != expected && registered_pid == pid;
+    g_free(expected);
 #else
     struct passwd *ocean = getpwnam("ocean");
     if (!ocean || !openwave_supervised_process_uid(uid, pid, s->renderer_pidfile, ocean->pw_uid))
         return FALSE;
 #endif
-    char *expected = NULL;
-    if (!g_file_get_contents(s->renderer_pidfile, &expected, NULL, NULL)) return FALSE;
-    char *end = NULL;
-    guint64 registered_pid = g_ascii_strtoull(expected, &end, 10);
-    gboolean okay = end != expected && registered_pid == pid;
-    g_free(expected);
     char *exe = executable(pid);
     okay = okay && exe && g_str_equal(exe, s->renderer_executable);
     g_free(exe);

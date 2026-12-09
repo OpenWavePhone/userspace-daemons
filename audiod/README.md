@@ -14,12 +14,12 @@ ALSA definitions from commit `fd60e04525f3a04d90bf50085222e0cc9139b4a4`.
 The reference kernel and Waydroid kernel build VirtIO sound and ALSA into
 the kernel. QEMU loads the resulting `bzImage` separately from the root
 filesystem. In the guest, `cat /proc/asound/cards` shows whether the driver
-registered the card. The OpenRC sound rule grants the audio group access to
+registered the card. The udev sound rule grants the audio group access to
 the PCM and control nodes and marks the card initialized for WirePlumber.
 
 PipeWire creates its session socket with group write permission.
-OpenRC starts `audiod` as `root:ocean` and supervises it so it reconnects
-after a server restart. The system bus and `audiod` authorize Ocean's
+systemd starts `audiod` as `root:ocean` and restarts it after any exit so it
+reconnects after a server restart. The system bus and `audiod` authorize Ocean's
 `SetVolume` call using the session account and the shell's SELinux label.
 
 To check both device discovery and the selected output in the guest, run

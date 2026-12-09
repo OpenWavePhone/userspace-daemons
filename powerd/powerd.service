@@ -1,0 +1,19 @@
+[Unit]
+Description=OpenWave system power actions
+Requires=dbus.socket openwave-identityd.socket
+After=dbus.service openwave-identityd.socket systemd-logind.service
+Wants=systemd-logind.service
+
+[Service]
+Type=dbus
+BusName=org.openwave.Power
+ExecStart=/System/Services/powerd
+ExecStartPost=/System/Services/openwave-register-service-identity powerd
+ExecStopPost=-/System/Services/openwave-register-service-identity --invalidate powerd
+Restart=on-failure
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

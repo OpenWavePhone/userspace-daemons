@@ -12,3 +12,6 @@ $(OUT)/connectivityd: $(call objects,main.c service.c dbus.c network_manager.c h
 install: all
 	$(PROGRAM) $(OUT)/connectivityd $(SERVICES)/connectivityd
 	$(DATA) $(DBUS_CONFIG)/org.openwave.Connectivity.conf $(DBUS_SYSTEM)/org.openwave.Connectivity.conf
+	$(DATA) connectivityd.service $(SYSTEMD_SYSTEM)/connectivityd.service
+	mkdir -p $(SYSTEMD_SYSTEM)/multi-user.target.wants
+	ln -sfn ../connectivityd.service $(SYSTEMD_SYSTEM)/multi-user.target.wants/connectivityd.service
