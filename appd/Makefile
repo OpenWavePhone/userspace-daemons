@@ -37,3 +37,6 @@ install: all
 	$(DATA) $(ROOT)/config/appd/appd.conf $(DESTDIR)/etc/openwave/appd.conf
 	$(DATA) $(DBUS_CONFIG)/org.openwave.Applications.conf $(DBUS_SYSTEM)/org.openwave.Applications.conf
 	install -d -m 0711 $(DESTDIR)/var/lib/waydroid-user/data/openwave-install
+	$(DATA) appd.service $(SYSTEMD_SYSTEM)/appd.service
+	mkdir -p $(SYSTEMD_SYSTEM)/multi-user.target.wants
+	ln -sfn ../appd.service $(SYSTEMD_SYSTEM)/multi-user.target.wants/appd.service

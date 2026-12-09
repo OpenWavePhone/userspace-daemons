@@ -1,6 +1,6 @@
 # appd — application management
 
-OpenRC manages `/System/Services/appd` through the `appd` service. C/GLib manages identity, lifecycle,
+systemd manages `/System/Services/appd` through `appd.service`. C/GLib manages identity, lifecycle,
 processes and IPC; a small C++/Qt Core reader validates JSON bundle manifests.
 Ocean owns the compositor, dock, drawer, recent cards, and visual handoff.
 
@@ -37,7 +37,7 @@ Dictionaries contain the boolean `launchable`, `appId`, `name`, `icon` (file URL
 `namespaceSandboxed` (true for a running regular app after namespace setup). States are `Stopped`, `Starting`, `Running`,
 `Stopping`, `Crashed`. Running means execution started; Ocean separately waits
 for the first rendered frame. Eligibility is explicit and false while an app
-is being removed. Unsupported components and the OpenRC-managed compositor are
+is being removed. Unsupported components and the systemd-managed compositor are
 excluded from the launch registry; a compositor with an omitted role field is
 also rejected. Ocean treats absent or incorrectly typed eligibility as false.
 
@@ -178,7 +178,7 @@ Normal exit and crashes clean remaining groups, sockets and PID-named previews.
 appd is a child subreaper. A GLib-integrated signalfd reaper monitors leaders and
 adopted helpers together, avoiding competing waitpid owners.
 
-OpenRC mounts cgroup v2. Each launch enters
+systemd mounts cgroup v2. Each launch enters
 `/sys/fs/cgroup/openwave-apps/app-<uuid>` before exec. `cgroup.kill` also removes
 helpers that change process groups. On restart appd cleans leftover cgroups.
 Without cgroup v2, only trusted components may launch; regular apps fail closed. `/run/openwave/appd` records PID,
@@ -229,7 +229,7 @@ QtTest are confined to the test image. See the final report in
 Run the reproducible suite with a new image path:
 
 ```bash
-./build-openwave test-appd out/OpenWave-appd-test.img
+scripts/test-appd.sh out/OpenWave-appd-test.img
 ```
 
 The helper refuses existing images and keeps QA binaries out of rootfs.
@@ -257,9 +257,9 @@ Regular apps also receive a seccomp syscall filter and a cgroup task limit
 [Application Services](../../sdk/libopenwave-application-services/README.md) for the security and
 compatibility details.
 
-## OpenRC integration validation
+## Service manager integration validation
 
-OpenRC invalidates supervisor proofs before start and after stop, then records
+systemd invalidates supervisor proofs before start and after stop, then records
 the actual executable PID, UID and start ticks in `start_post`. appd and its
 clients validate protected root-owned, SELinux-labeled proofs rather than
 relying on a legacy initializer. Ocean readiness requires compositor creation,

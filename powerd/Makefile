@@ -12,3 +12,6 @@ $(OUT)/powerd: $(call objects,main.c)
 install: all
 	$(PROGRAM) $(OUT)/powerd $(SERVICES)/powerd
 	$(DATA) $(DBUS_CONFIG)/org.openwave.Power.conf $(DBUS_SYSTEM)/org.openwave.Power.conf
+	$(DATA) powerd.service $(SYSTEMD_SYSTEM)/powerd.service
+	mkdir -p $(SYSTEMD_SYSTEM)/multi-user.target.wants
+	ln -sfn ../powerd.service $(SYSTEMD_SYSTEM)/multi-user.target.wants/powerd.service

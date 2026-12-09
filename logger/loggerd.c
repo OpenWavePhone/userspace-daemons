@@ -12,7 +12,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/inotify.h>
 #include <sys/signalfd.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -32,7 +31,6 @@
 #define LINE_MAX_BYTES 8192
 #define DRAIN_BATCH 256
 #define KMSG_RECORD_MAX 8192
-#define FAILED_MAX 64
 
 typedef struct {
     char name[64];
@@ -68,15 +66,9 @@ typedef struct {
     uint64_t rejected;
     const char *kmsg_path;
     const char *state_dir;
-    const char *openrc_dir;
     int kmsg_fd;
     uint64_t kmsg_seq;
     int kmsg_dirty;
-    int inotify_fd;
-    int openrc_watch;
-    int failed_watch;
-    char failed[FAILED_MAX][64];
-    size_t failed_count;
 } Daemon;
 
 static int64_t monotonic_us(void)
@@ -617,91 +609,11 @@ static void open_kernel(Daemon *d)
     d->kmsg_fd = fd;
 }
 
-static int failed_known(Daemon *d, const char *name)
-{
-    for (size_t i = 0; i < d->failed_count; ++i) if (!strcmp(d->failed[i], name)) return 1;
-    return 0;
-}
-
-static void save_failed(Daemon *d)
-{
-    char text[FAILED_MAX * 66 + 64];
-    size_t used = (size_t)snprintf(text, sizeof text, "%s\n", d->boot);
-    for (size_t i = 0; i < d->failed_count && used < sizeof text; ++i)
-        used += (size_t)snprintf(text + used, sizeof text - used, "%s\n", d->failed[i]);
-    save_state(d, "services.failed", text);
-}
-
-static void scan_failed(Daemon *d)
-{
-    char path[PATH_MAX];
-    if (snprintf(path, sizeof path, "%s/failed", d->openrc_dir) >= (int)sizeof path) return;
-    DIR *dir = opendir(path);
-    if (!dir) return;
-    if (d->failed_watch < 0 && d->inotify_fd >= 0)
-        d->failed_watch = inotify_add_watch(d->inotify_fd, path, IN_CREATE | IN_MOVED_TO);
-    struct dirent *entry;
-    int changed = 0;
-    while ((entry = readdir(dir))) {
-        if (entry->d_name[0] == '.' || failed_known(d, entry->d_name) || strlen(entry->d_name) >= 64) continue;
-        if (d->failed_count < FAILED_MAX) snprintf(d->failed[d->failed_count++], 64, "%s", entry->d_name);
-        changed = 1;
-        OwRecord record;
-        ow_record_init(&record);
-        snprintf(record.source, sizeof record.source, "openrc");
-        snprintf(record.context, sizeof record.context, "openrc");
-        record.pid = 0;
-        record.uid = 0;
-        snprintf(record.code, sizeof record.code, "service.failed");
-        record.severity = OPENWAVE_LOG_ERROR;
-        snprintf(record.stage, sizeof record.stage, "%.64s", entry->d_name);
-        snprintf(record.status, sizeof record.status, "failed");
-        snprintf(record.message, sizeof record.message, "OpenRC service %s failed; see source=kernel for SELinux denials at the same time", entry->d_name);
-        Bucket *bucket = bucket_for(d, record.source);
-        if (admit(d, bucket)) emit(d, &record);
-    }
-    closedir(dir);
-    if (changed) save_failed(d);
-}
-
-static void open_services(Daemon *d)
-{
-    d->inotify_fd = -1;
-    d->openrc_watch = d->failed_watch = -1;
-    if (!d->openrc_dir || !strcmp(d->openrc_dir, "none")) return;
-    char text[FAILED_MAX * 66 + 64];
-    if (load_state(d, "services.failed", text, sizeof text)) {
-        char *save = NULL, *line = strtok_r(text, "\n", &save);
-        if (line && !strcmp(line, d->boot))
-            while ((line = strtok_r(NULL, "\n", &save)) && d->failed_count < FAILED_MAX)
-                snprintf(d->failed[d->failed_count++], 64, "%.63s", line);
-    }
-    d->inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-    if (d->inotify_fd >= 0) d->openrc_watch = inotify_add_watch(d->inotify_fd, d->openrc_dir, IN_CREATE | IN_MOVED_TO);
-    scan_failed(d);
-}
-
-static void drain_services(Daemon *d)
-{
-    char data[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
-    int rescan = 0;
-    ssize_t count;
-    while ((count = read(d->inotify_fd, data, sizeof data)) > 0) {
-        for (char *at = data; at < data + count;) {
-            struct inotify_event *event = (struct inotify_event *)at;
-            if (event->wd == d->failed_watch || (event->len && !strcmp(event->name, "failed"))) rescan = 1;
-            if (event->mask & IN_IGNORED && event->wd == d->failed_watch) d->failed_watch = -1;
-            at += sizeof *event + event->len;
-        }
-    }
-    if (rescan) scan_failed(d);
-}
-
 static void usage(void)
 {
     fprintf(stderr, "Usage: loggerd [--socket PATH] [--directory DIR] [--segment-bytes N] [--segments N]\n"
                     "               [--rate EVENTS_PER_SECOND] [--burst EVENTS] [--sync-ms MS]\n"
-                    "               [--kmsg PATH|none] [--state DIR] [--openrc DIR|none]\n");
+                    "               [--kmsg PATH|none] [--state DIR]\n");
 }
 
 static int parse_number(const char *text, unsigned long long minimum, unsigned long long maximum, unsigned long long *out)
@@ -720,15 +632,15 @@ int main(int argc, char **argv)
         .socket_path = OPENWAVE_LOGGER_SOCKET, .directory = OPENWAVE_LOGGER_DIRECTORY,
         .segment_bytes = 1024 * 1024, .segments = 4, .rate = 200, .burst = 1000, .sync_ms = 1000,
         .sock = -1, .dir_fd = -1, .current_fd = -1,
-        .kmsg_path = "/dev/kmsg", .state_dir = "/run/openwave/logger", .openrc_dir = "/run/openrc",
-        .kmsg_fd = -1, .inotify_fd = -1, .openrc_watch = -1, .failed_watch = -1,
+        .kmsg_path = "/dev/kmsg", .state_dir = "/run/openwave/logger",
+        .kmsg_fd = -1,
     };
     static const struct option options[] = {
         {"socket", required_argument, 0, 's'}, {"directory", required_argument, 0, 'd'},
         {"segment-bytes", required_argument, 0, 'b'}, {"segments", required_argument, 0, 'n'},
         {"rate", required_argument, 0, 'r'}, {"burst", required_argument, 0, 'u'},
         {"sync-ms", required_argument, 0, 'y'}, {"kmsg", required_argument, 0, 'k'},
-        {"state", required_argument, 0, 't'}, {"openrc", required_argument, 0, 'o'},
+        {"state", required_argument, 0, 't'},
         {"help", no_argument, 0, 'h'}, {0, 0, 0, 0},
     };
     int option;
@@ -744,7 +656,6 @@ int main(int argc, char **argv)
         case 'y': if (!parse_number(optarg, 10, 60000, &value)) { usage(); return 2; } d.sync_ms = (int)value; break;
         case 'k': d.kmsg_path = optarg; break;
         case 't': d.state_dir = optarg; break;
-        case 'o': d.openrc_dir = optarg; break;
         case 'h': usage(); return 0;
         default: usage(); return 2;
         }
@@ -771,7 +682,6 @@ int main(int argc, char **argv)
     emit(&d, &record);
     open_kernel(&d);
     drain_kernel(&d);
-    open_services(&d);
     sync_now(&d);
     int running = 1;
     while (running) {
@@ -780,8 +690,8 @@ int main(int argc, char **argv)
             int64_t due = d.last_sync + (int64_t)d.sync_ms * 1000 - monotonic_us();
             timeout = due <= 0 ? 0 : (int)((due + 999) / 1000);
         }
-        struct pollfd fds[4] = {{d.sock, POLLIN, 0}, {signal_fd, POLLIN, 0}, {d.kmsg_fd, POLLIN, 0}, {d.inotify_fd, POLLIN, 0}};
-        int ready = poll(fds, 4, timeout);
+        struct pollfd fds[3] = {{d.sock, POLLIN, 0}, {signal_fd, POLLIN, 0}, {d.kmsg_fd, POLLIN, 0}};
+        int ready = poll(fds, 3, timeout);
         if (ready < 0 && errno != EINTR) { perror("loggerd: poll"); break; }
         if (ready > 0 && fds[1].revents) {
             struct signalfd_siginfo info;
@@ -790,7 +700,6 @@ int main(int argc, char **argv)
         }
         if (ready > 0 && (fds[0].revents & POLLIN)) drain(&d);
         if (ready > 0 && (fds[2].revents & POLLIN)) drain_kernel(&d);
-        if (ready > 0 && (fds[3].revents & POLLIN)) drain_services(&d);
         if (d.dirty && monotonic_us() - d.last_sync >= (int64_t)d.sync_ms * 1000) sync_now(&d);
     }
     drain(&d);

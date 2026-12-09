@@ -1,0 +1,19 @@
+[Unit]
+Description=OpenWave permission broker
+Requires=dbus.socket openwave-identityd.socket user@1000.service appd.service
+After=dbus.service openwave-identityd.socket user@1000.service appd.service loggerd.service
+Wants=loggerd.service
+
+[Service]
+Type=exec
+Environment=DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/dbus/system_bus_socket
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+ExecStartPre=/System/Services/openwave-register-service-identity --invalidate permissiond
+ExecStart=/System/Services/permissiond
+ExecStartPost=/System/Services/openwave-register-service-identity permissiond
+ExecStartPost=/System/Services/openwave-wait-dbus system org.openwave.Permissions
+ExecStopPost=-/System/Services/openwave-register-service-identity --invalidate permissiond
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

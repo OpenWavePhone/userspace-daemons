@@ -12,3 +12,6 @@ $(OUT)/audiod: $(call objects,main.c)
 install: all
 	$(PROGRAM) $(OUT)/audiod $(SERVICES)/audiod
 	$(DATA) $(DBUS_CONFIG)/org.openwave.Audio.conf $(DBUS_SYSTEM)/org.openwave.Audio.conf
+	$(DATA) audiod.service $(SYSTEMD_SYSTEM)/audiod.service
+	mkdir -p $(SYSTEMD_SYSTEM)/multi-user.target.wants
+	ln -sfn ../audiod.service $(SYSTEMD_SYSTEM)/multi-user.target.wants/audiod.service

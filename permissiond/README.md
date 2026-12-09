@@ -38,7 +38,7 @@ applications' private data cannot be opened through ambient filesystem paths,
 even when ordinary file modes would otherwise allow a read.
 
 Regular application launch fails closed without cgroup v2 or Landlock ABI 6.
-Build the matching kernel with `./build-openwave kernel`. Its firmware source is
+Build the matching kernel with `ninja kernel`. Its firmware source is
 resolved through the exported target sysroot, preserving embedded Wi-Fi firmware.
 
 Service clients verify UID 0, bus-owner PID, and PID start time against
@@ -163,7 +163,7 @@ permissions.requestPermission(QStringLiteral("files.read"));
 
 ## Validation
 
-`./build-openwave test-permissions out/permission-qa.img` builds the kernel,
+`scripts/test-permissions.sh out/permission-qa.img` builds the kernel,
 userspace, policy tests, and a separate QEMU test image. It never overwrites an
 existing image. Test-only Shell automation is compiled explicitly, injected only
 into that test image, and disabled again in the normal build configuration.

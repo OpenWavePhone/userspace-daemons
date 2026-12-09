@@ -19,7 +19,7 @@ openwave_log(OPENWAVE_LOG_INFO, "app.launch.exec", "Application process started"
 
 - The call never blocks. It sends one datagram with `MSG_DONTWAIT` to `/run/openwave/logger/socket`.
 - If Logger is stopped, crashed, or its receive queue is full, the event is dropped and counted. The next event that gets through carries the count as `producer_dropped`.
-- If Logger is unreachable, `warning` and higher events are also written to the producer's stderr. That is the existing OpenRC log file.
+- If Logger is unreachable, `warning` and higher events are also written to the producer's stderr. That goes to the journal under the producer's unit.
 - Accepted fields: `LAUNCH`, `APP`, `USER`, `STAGE`, `STATUS`, `DURATION_US`, `PROCESS`, and the message. Logger ignores other keys, including any attempt to set `SOURCE`, `PID`, `UID` or `CONTEXT`.
 - Codes are lower case: `[a-z0-9._-]`, 1–64 characters.
 

@@ -1,0 +1,12 @@
+[Unit]
+Description=OpenWave service identity registrar socket
+DefaultDependencies=no
+Before=sockets.target
+
+[Socket]
+ListenStream=/run/openwave/identity.sock
+SocketMode=0666
+DirectoryMode=0755
+
+[Install]
+WantedBy=sockets.target

@@ -283,7 +283,7 @@ static char *shown(const char *text)
 static void ask(Job *job)
 {
     GDBusConnection *bus = session_bus(job->manager);
-    job->owner = bus ? openwave_service_owner(bus, "org.openwave.Prompt", "/run/openwave/promptd.pid", NULL) : NULL;
+    job->owner = bus ? openwave_session_service_owner(bus, "org.openwave.Prompt", "/run/openwave/promptd.pid", NULL) : NULL;
     if (!job->owner) {
         job_fail(job, "No OpenWave session could be asked to confirm");
         return;

@@ -17,4 +17,7 @@ install: all
 	$(PROGRAM) $(OUT)/openwave-android-agent $(DESTDIR)/usr/libexec/openwave-android-agent
 	$(PROGRAM) openwave-android-start $(DESTDIR)/usr/libexec/openwave-android-start
 	$(DATA) $(DBUS_CONFIG)/org.openwave.Android.conf $(DBUS_SYSTEM)/org.openwave.Android.conf
+	$(DATA) openwave-android.service $(SYSTEMD_SYSTEM)/openwave-android.service
+	mkdir -p $(SYSTEMD_SYSTEM)/multi-user.target.wants
+	ln -sfn ../openwave-android.service $(SYSTEMD_SYSTEM)/multi-user.target.wants/openwave-android.service
 	$(DATA) assets/icon.svg $(DESTDIR)/usr/share/openwave-android/icon.svg

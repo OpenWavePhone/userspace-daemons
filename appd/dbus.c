@@ -199,11 +199,11 @@ static void method(GDBusConnection *connection, const char *sender, const char *
     if (!strcmp(member, "ResolveCaller") || !strcmp(member, "ResolveProcess") || !strcmp(member, "GetOwnIdentity")) {
         guint target_uid = uid, target_pid = pid;
         if (strcmp(member, "GetOwnIdentity")) {
-            if (!privileged && !openwave_supervised_process(uid, pid, "/run/openwave/portal.pid")
-                && !openwave_supervised_process(uid, pid, "/run/openwave/promptd.pid")
+            if (!privileged && !openwave_supervised_session_process(uid, pid, "/run/openwave/portal.pid")
+                && !openwave_supervised_session_process(uid, pid, "/run/openwave/promptd.pid")
                 && !openwave_supervised_process(uid, pid, "/run/openwave/powerd.pid")
                 && !openwave_supervised_process(uid, pid, "/run/openwave/connectivityd.pid")
-                && !openwave_supervised_process(uid, pid, "/run/openwave/wallpaper.pid")) {
+                && !openwave_supervised_session_process(uid, pid, "/run/openwave/wallpaper.pid")) {
                 failure(call, "Only supervised identity consumers may resolve other applications"); return;
             }
             if (!strcmp(member, "ResolveCaller")) {

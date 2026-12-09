@@ -282,7 +282,7 @@ void askPerson(Job *job, const std::string &line)
     if (message.size() > 1900) message.resize(1900);
 
     GDBusConnection *bus = sessionBus(job->manager);
-    char *owner = bus ? openwave_service_owner(bus, "org.openwave.Prompt", "/run/openwave/promptd.pid", nullptr) : nullptr;
+    char *owner = bus ? openwave_session_service_owner(bus, "org.openwave.Prompt", "/run/openwave/promptd.pid", nullptr) : nullptr;
     job->asking = true;
     if (!owner) {
         answer(job, false, "no OpenWave session could be asked to confirm; an administrator can pass --yes");

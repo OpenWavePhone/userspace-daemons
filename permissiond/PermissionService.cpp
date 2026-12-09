@@ -64,7 +64,7 @@ bool PermissionService::start(GError **error)
     while (!openwave_supervised_process(geteuid(), getpid(), "/run/openwave/permissiond.pid")) {
         if (g_get_monotonic_time() >= deadline) {
             g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT,
-                "OpenRC did not publish permissiond's supervised process identity");
+                "The service manager did not publish permissiond's supervised process identity");
             return false;
         }
         g_usleep(10000);
@@ -147,7 +147,7 @@ bool PermissionService::identity(const char *sender, PermissionIdentity *id)
 bool PermissionService::broker(const char *sender)
 {
     GError *error = nullptr;
-    char *owner = openwave_service_owner(m_bus, "org.openwave.portal", "/run/openwave/portal.pid", &error);
+    char *owner = openwave_session_service_owner(m_bus, "org.openwave.portal", "/run/openwave/portal.pid", &error);
     const bool okay = owner && !strcmp(owner, sender);
     g_free(owner); g_clear_error(&error); return okay;
 }
@@ -305,7 +305,7 @@ void PermissionService::request(const QString &sender, const PermissionIdentity 
     }
     if (m_pending.size() >= 32) { fail(call, "Too many pending permission requests"); return; }
     GError *error = nullptr;
-    char *owner = openwave_service_owner(m_promptBus, "org.openwave.Prompt", "/run/openwave/promptd.pid", &error);
+    char *owner = openwave_session_service_owner(m_promptBus, "org.openwave.Prompt", "/run/openwave/promptd.pid", &error);
     if (!owner) { g_clear_error(&error); respond(*waiter, "denied"); return; }
     auto pending = std::make_shared<Pending>(); pending->service = this; pending->identity = id;
     pending->owner = QString::fromUtf8(owner); g_free(owner); pending->permission = permission;

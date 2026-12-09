@@ -9,7 +9,7 @@ say() { printf 'openwave-android: %s\n' "$*"; printf 'openwave-android: %s\n' "$
 fail() { say "FAILED: $*"; exit 1; }
 
 [ -x "$ANDROID/libexec/waydroidd" ] || fail "Android support is not installed"
-/sbin/rc-service waydroid-runtime start || fail "runtime provisioning"
+/usr/bin/systemctl start waydroid-runtime.service || fail "runtime provisioning"
 if [ ! -f /var/lib/waydroid/waydroid.cfg ]; then
     [ -s "$ANDROID/images/system.img" ] && [ -s "$ANDROID/images/vendor.img" ] \
         || fail "no Android images in the package"
@@ -31,10 +31,14 @@ PY
     /usr/bin/umount /dev/binderfs
     /usr/bin/python3.14 -I "$ANDROID/libexec/openwave-waydroid/binder.py" || fail "binder devices"
 fi
-/sbin/rc-service pipewire-pulse start || fail "pipewire-pulse"
-/sbin/rc-service waydroid start || fail "Waydroid manager"
+tries=0
+while [ ! -S /run/user/1000/pulse/native ] && [ "$tries" -lt 30 ]; do
+    /bin/busybox sleep 1; tries=$((tries + 1))
+done
+[ -S /run/user/1000/pulse/native ] || fail "pipewire-pulse"
+/usr/bin/systemctl start waydroid.service || fail "Waydroid manager"
 /System/Services/openwave-wait-dbus system id.waydro.Container || fail "Waydroid manager is not on the bus"
-/lib/rc/bin/checkpath -d -o waydroid:waydroid -m 0700 /var/lib/waydroid-user/data || fail "Android data directory"
+/usr/bin/systemd-tmpfiles --create /usr/lib/tmpfiles.d/waydroid.conf || fail "Android data directory"
 tries=0
 while [ ! -S /run/user/1000/wayland-0 ] && [ "$tries" -lt 60 ]; do
     /bin/busybox sleep 1; tries=$((tries + 1))

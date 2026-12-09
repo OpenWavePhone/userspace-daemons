@@ -1,0 +1,17 @@
+[Unit]
+Description=OpenWave diagnostic bridge (Logger history and application start/stop over a QEMU virtio port)
+ConditionKernelCommandLine=openwave.diagnostics=1
+Requires=dbus.socket openwave-identityd.socket
+After=dbus.service systemd-udevd.service loggerd.service appd.service openwave-identityd.socket
+
+[Service]
+Type=simple
+User=diagnostics
+Group=diagnostics
+ExecStartPre=/System/Services/openwave-register-service-identity --invalidate diagbridge
+ExecStart=/System/Services/diagbridge
+ExecStartPost=/System/Services/openwave-register-service-identity diagbridge
+ExecStopPost=-/System/Services/openwave-register-service-identity --invalidate diagbridge
+
+[Install]
+WantedBy=multi-user.target
