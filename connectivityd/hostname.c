@@ -1,8 +1,6 @@
 #include "hostname.h"
 #include "network_manager.h"
-#include <errno.h>
 #include <string.h>
-#include <unistd.h>
 
 static char *hostname_from_device_name(const char *device_name)
 {
@@ -88,14 +86,12 @@ typedef struct {
     char *label;
 } PendingHostname;
 
-static void hostname_saved(GObject *source, GAsyncResult *result, gpointer data)
+/* The device name is persisted in the settings file, and the hostname is derived
+ * from it on every start, so /etc stays read-only: only the transient hostname is
+ * set, through systemd-hostnamed, which holds the privilege connectivityd lacks. */
+static void hostname_applied(PendingHostname *pending, const char *failure)
 {
-    PendingHostname *pending = data;
-    GError *error = NULL;
-    gboolean saved = nm_client_save_hostname_finish(NM_CLIENT(source), result, &error);
-    if (saved) {
-        if (sethostname(pending->label, strlen(pending->label)) != 0)
-            g_warning("Could not apply hostname to kernel: %s", g_strerror(errno));
+    if (!failure) {
         g_free(pending->service->hostname);
         pending->service->hostname = g_strdup(pending->label);
         publish_hostname(pending->service);
@@ -107,25 +103,36 @@ static void hostname_saved(GObject *source, GAsyncResult *result, gpointer data)
             g_free(local);
         }
     } else if (pending->invocation) {
-        return_error(pending->invocation, BUS_NAME ".OperationFailed",
-                     error ? error->message : "Could not save hostname");
+        return_error(pending->invocation, BUS_NAME ".OperationFailed", failure);
     } else {
-        g_warning("Could not restore hostname: %s", error ? error->message : "unknown error");
+        g_warning("Could not restore hostname: %s", failure);
     }
-    g_clear_error(&error);
     if (pending->invocation)
         g_object_unref(pending->invocation);
     g_free(pending->label);
     g_free(pending);
 }
 
+static void hostname_set(GObject *source, GAsyncResult *result, gpointer data)
+{
+    PendingHostname *pending = data;
+    GError *error = NULL;
+    GVariant *reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, &error);
+    if (reply) {
+        g_variant_unref(reply);
+        hostname_applied(pending, NULL);
+    } else {
+        char *message = g_strdup_printf("Could not set the hostname: %s",
+                                        error ? error->message : "unknown error");
+        hostname_applied(pending, message);
+        g_free(message);
+    }
+    g_clear_error(&error);
+}
+
 void set_device_name(Service *service, GDBusMethodInvocation *invocation,
                             const char *display_name)
 {
-    if (invocation && !require_nm(service, invocation))
-        return;
-    if (!service->nm || !nm_client_get_nm_running(service->nm))
-        return;
     if (!display_name || !*display_name || g_utf8_strlen(display_name, -1) > 64) {
         if (invocation)
             return_error(invocation, BUS_NAME ".InvalidArgument", "Invalid device name");
@@ -135,8 +142,11 @@ void set_device_name(Service *service, GDBusMethodInvocation *invocation,
     pending->service = service;
     pending->invocation = invocation ? g_object_ref(invocation) : NULL;
     pending->label = hostname_from_device_name(display_name);
-    nm_client_save_hostname_async(service->nm, pending->label, NULL,
-                                  hostname_saved, pending);
+    g_dbus_connection_call(service->bus, "org.freedesktop.hostname1",
+                           "/org/freedesktop/hostname1", "org.freedesktop.hostname1",
+                           "SetHostname", g_variant_new("(sb)", pending->label, FALSE),
+                           NULL, G_DBUS_CALL_FLAGS_NONE, 25000, NULL,
+                           hostname_set, pending);
 }
 
 void restore_device_name(Service *service)

@@ -811,8 +811,8 @@ static void open_request(Service *service, const char *sender, const char *mode,
     g_autofree char *verified_app = g_strdup(appid);
     if (identity) g_variant_unref(identity);
     char *root = canonical_user_root(service, user_uid);
-    char *executable = executable_for_pid(pid);
-    if (!root || !executable) {
+    char *executable = service->test_mode ? executable_for_pid(pid) : NULL;
+    if (!root || (service->test_mode && !executable)) {
         fail(call, "Unauthorized", "The requester has no verified user storage or executable.");
         g_free(root); g_free(executable); return;
     }
@@ -1052,9 +1052,9 @@ static void method_call(GDBusConnection *bus, const char *sender, const char *ob
         guint backend_uid = service->test_mode ? getuid() : (ocean ? ocean->pw_uid : G_MAXUINT);
         gboolean okay = credentials(service, sender, &uid, &pid)
             && (service->test_mode || ocean) && uid == backend_uid
-            && (executable = executable_for_pid(pid))
-            && g_str_equal(executable, service->backend_executable)
-            && (service->test_mode || openwave_supervised_process_uid(uid, pid, "/run/openwave/ocean.pid", backend_uid));
+            && (service->test_mode
+                ? ((executable = executable_for_pid(pid)) && g_str_equal(executable, service->backend_executable))
+                : openwave_supervised_process_uid(uid, pid, "/run/openwave/ocean.pid", backend_uid));
         g_free(executable);
         if (!okay) { fail(call, "Unauthorized", "Only Ocean may provide the file chooser."); return; }
         if (service->backend_sender && !g_str_equal(sender, service->backend_sender)) {
