@@ -2,7 +2,7 @@
 
 `permissiond` is the system-bus authority for brokered application permissions:
 `org.openwave.Permissions`, `/org/openwave/Permissions`,
-`org.openwave.Permissions1`. PID 1 supervises `/System/Services/permissiond`.
+`org.openwave.Permissions1`. PID 1 supervises `/System/Services/com.openwave.permissiond/bin/permissiond`.
 The canonical interface is in `userspace/dbus/interfaces` and ships with the SDK.
 
 The implemented identifiers are `files.read`, `files.write`, and

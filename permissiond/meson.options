@@ -1,0 +1,5 @@
+option('servicesdir', type: 'string', value: '/System/Services',
+       description: 'Package-managed native service tree on the system image')
+option('unitdir', type: 'string', value: '/usr/lib/systemd/system')
+option('presetdir', type: 'string', value: '/usr/lib/systemd/system-preset')
+option('tmpfilesdir', type: 'string', value: '/usr/lib/tmpfiles.d')

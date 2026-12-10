@@ -374,12 +374,12 @@ int coordinator(QGuiApplication &app) {
     delay(1200);
     check(command(a, "check", "files.read").value("state").toString() == "not-determined", "promptd failure does not persist a permission decision");
     const auto serviceBefore = pid("/run/openwave/permissiond.pid");
-    const bool disabled = QFile::rename("/System/Services/permissiond", "/System/Services/permissiond.qa-disabled");
+    const bool disabled = QFile::rename("/System/Services/com.openwave.permissiond/bin/permissiond", "/System/Services/com.openwave.permissiond/bin/permissiond.qa-disabled");
     check(disabled, "temporarily disable permissiond for fail-closed test");
     if (disabled) {
         if (serviceBefore > 1) kill(serviceBefore, SIGKILL); delay(800);
         check(!command(a, "open").value("error").toString().isEmpty(), "unavailable permissiond prevents actual brokered file access");
-        check(QFile::rename("/System/Services/permissiond.qa-disabled", "/System/Services/permissiond"), "restore permissiond executable");
+        check(QFile::rename("/System/Services/com.openwave.permissiond/bin/permissiond.qa-disabled", "/System/Services/com.openwave.permissiond/bin/permissiond"), "restore permissiond executable");
         delay(1600);
         check(command(a, "check", "files.read").value("state").toString() == "not-determined", "framework reconnects safely after service recovery");
     }

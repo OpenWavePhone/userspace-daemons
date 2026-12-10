@@ -1,7 +1,7 @@
 [Unit]
 Description=OpenWave Logger
 RequiresMountsFor=/var/log/openwave
-Before=appd.service permissiond.service openwave-ocean.service
+Before=appd.service com.openwave.permissiond.service openwave-ocean.service
 
 [Service]
 Type=simple
