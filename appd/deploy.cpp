@@ -18,7 +18,7 @@
 
 namespace {
 constexpr auto interface = "org.openwave.AppDeploy1";
-constexpr auto helper = "/usr/libexec/openwave-appdeploy/appdeploy-helper";
+constexpr auto helper = "/System/Services/com.openwave.appdeploy/bin/appdeploy-helper";
 constexpr auto cli = "/usr/bin/appdeploy";
 constexpr gint64 timeoutMs = 60LL * 60 * 1000;
 constexpr std::size_t maxLines = 4000, maxLine = 4096;

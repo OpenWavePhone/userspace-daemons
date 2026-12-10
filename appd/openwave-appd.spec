@@ -11,6 +11,7 @@ AutoReqProv:    no
 Requires:       openwave-platform
 Requires:       openwave-filesystem
 Requires:       openwave-runtime
+Requires:       openwave-appdeploy
 
 %description
 appd (org.openwave.Applications) owns the application catalog, launching,
