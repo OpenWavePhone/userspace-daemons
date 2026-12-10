@@ -1,0 +1,2 @@
+# Persistent policy store. Created on the userdata image before the service starts.
+d /Data/System/Services/com.openwave.permissiond 0700 root root -

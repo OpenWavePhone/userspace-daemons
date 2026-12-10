@@ -4,7 +4,7 @@
 
 const struct service_identity identity_services[] = {
     {"appd", "appd.pid", "appd.service", OPENWAVE_APPD_EXECUTABLE, OPENWAVE_ROOT_SERVICE_UID, IDENTITY_SYSTEM},
-    {"permissiond", "permissiond.pid", "permissiond.service", OPENWAVE_SERVICES_DIR "/permissiond", OPENWAVE_ROOT_SERVICE_UID, IDENTITY_SYSTEM},
+    {"permissiond", "permissiond.pid", "com.openwave.permissiond.service", OPENWAVE_SERVICES_DIR "/com.openwave.permissiond/bin/permissiond", OPENWAVE_ROOT_SERVICE_UID, IDENTITY_SYSTEM},
     {"portal", "portal.pid", "openwave-portal.service", OPENWAVE_SERVICES_DIR "/openwave-portal", OPENWAVE_OCEAN_UID, IDENTITY_USER},
     {"promptd", "promptd.pid", "promptd.service", OPENWAVE_SERVICES_DIR "/promptd", OPENWAVE_OCEAN_UID, IDENTITY_USER},
     {"wallpaperagentd", "wallpaper.pid", "wallpaperagentd.service", OPENWAVE_SERVICES_DIR "/wallpaperagentd", OPENWAVE_OCEAN_UID, IDENTITY_USER},

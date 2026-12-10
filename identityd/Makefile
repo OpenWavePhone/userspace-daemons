@@ -16,5 +16,4 @@ install: all
 	$(PROGRAM) $(OUT)/register-service-identity $(SERVICES)/openwave-register-service-identity
 	$(DATA) openwave-identityd.socket $(SYSTEMD_SYSTEM)/openwave-identityd.socket
 	$(DATA) openwave-identityd.service $(SYSTEMD_SYSTEM)/openwave-identityd.service
-	mkdir -p $(SYSTEMD_SYSTEM)/sockets.target.wants
-	ln -sfn ../openwave-identityd.socket $(SYSTEMD_SYSTEM)/sockets.target.wants/openwave-identityd.socket
+	$(DATA) openwave-identityd.preset $(DESTDIR)/usr/lib/systemd/system-preset/50-openwave-identityd.preset
