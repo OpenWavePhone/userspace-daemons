@@ -1,7 +1,7 @@
 [Unit]
 Description=OpenWave permission broker
-Requires=dbus.socket openwave-identityd.socket user@1000.service appd.service
-After=dbus.service openwave-identityd.socket user@1000.service appd.service loggerd.service
+Requires=dbus.socket openwave-identityd.socket user@1000.service com.openwave.appd.service
+After=dbus.service openwave-identityd.socket user@1000.service com.openwave.appd.service loggerd.service
 Wants=loggerd.service
 RequiresMountsFor=/Data/System/Services/com.openwave.permissiond
 

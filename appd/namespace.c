@@ -167,7 +167,7 @@ static gboolean read_until(int fd, char *text, size_t capacity, gboolean single,
 gboolean appd_prepare_namespace(Instance *instance, GError **error)
 {
     if (appd_trusted_app(instance->app)) return TRUE;
-    const char *keeper = "/System/Services/openwave-namespace-keeper";
+    const char *keeper = "/System/Services/com.openwave.appd/bin/openwave-namespace-keeper";
     if (geteuid() || !appd_verified_file("/usr/bin/bwrap", TRUE, error)
         || !appd_verified_file(keeper, TRUE, error)) {
         if (error && !*error) g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED, "Bubblewrap namespace setup requires the supervised system daemon");

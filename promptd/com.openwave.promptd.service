@@ -8,7 +8,7 @@ Type=exec
 NoNewPrivileges=yes
 Environment=DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/dbus/system_bus_socket
 ExecStartPre=/System/Services/openwave-register-service-identity --invalidate promptd
-ExecStart=/System/Services/promptd
+ExecStart=/System/Services/com.openwave.promptd/bin/promptd
 ExecStartPost=/System/Services/openwave-register-service-identity promptd
 ExecStartPost=/System/Services/openwave-wait-dbus session org.openwave.Prompt
 ExecStopPost=-/System/Services/openwave-register-service-identity --invalidate promptd

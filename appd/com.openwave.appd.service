@@ -13,7 +13,7 @@ Environment=XDG_RUNTIME_DIR=/run/user/1000
 Environment=DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/dbus/system_bus_socket
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
 ExecStartPre=/System/Services/openwave-register-service-identity --invalidate appd
-ExecStart=/System/Services/appd
+ExecStart=/System/Services/com.openwave.appd/bin/appd
 ExecStartPost=/System/Services/openwave-register-service-identity appd
 ExecStartPost=/usr/bin/dbus-send --system --print-reply --reply-timeout=3000 --dest=org.openwave.Applications /org/openwave/Applications org.openwave.Applications1.ListApplications
 ExecStopPost=-/System/Services/openwave-register-service-identity --invalidate appd

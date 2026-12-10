@@ -1,0 +1,4 @@
+option('servicesdir', type: 'string', value: '/System/Services',
+       description: 'Package-managed native service tree on the system image')
+option('userunitdir', type: 'string', value: '/usr/lib/systemd/user')
+option('userpresetdir', type: 'string', value: '/usr/lib/systemd/user-preset')
