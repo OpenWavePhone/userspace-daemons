@@ -2,7 +2,7 @@
 Description=OpenWave diagnostic bridge (Logger history and application start/stop over a QEMU virtio port)
 ConditionKernelCommandLine=openwave.diagnostics=1
 Requires=dbus.socket openwave-identityd.socket
-After=dbus.service systemd-udevd.service loggerd.service appd.service openwave-identityd.socket
+After=dbus.service systemd-udevd.service loggerd.service com.openwave.appd.service openwave-identityd.socket
 
 [Service]
 Type=simple

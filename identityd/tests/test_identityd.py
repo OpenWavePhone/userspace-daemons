@@ -21,7 +21,8 @@ class IdentityRegistrarTest(unittest.TestCase):
         self.proc.mkdir()
         self.socket_path = base / 'identity.sock'
         self.client = base / 'register-service-identity'
-        self.service_exe = base / 'promptd'
+        self.service_exe = base / 'com.openwave.promptd' / 'bin' / 'promptd'
+        self.service_exe.parent.mkdir(parents=True)
         self.service_exe.write_text('')
         defines = [f'-DOPENWAVE_RUNTIME_DIR="{self.runtime}"', f'-DOPENWAVE_PROC_DIR="{self.proc}"',
                    f'-DOPENWAVE_OWNER_UID={UID}', f'-DOPENWAVE_SOCKET_PATH="{self.socket_path}"',
@@ -55,7 +56,7 @@ class IdentityRegistrarTest(unittest.TestCase):
             link.unlink()
         link.symlink_to(exe if exe else self.service_exe)
 
-    def run_client(self, args, cgroup='/system.slice/promptd.service', service_cgroup=None, service_uid=UID,
+    def run_client(self, args, cgroup='/system.slice/com.openwave.promptd.service', service_cgroup=None, service_uid=UID,
                    service_exe=None, name='promptd'):
         process = subprocess.Popen(['sh', '-c', f'read go; exec {self.client} {" ".join(args)}'],
                                    stdin=subprocess.PIPE, env={'MAINPID': str(self.service_pid), 'PATH': os.environ['PATH']},
@@ -71,11 +72,11 @@ class IdentityRegistrarTest(unittest.TestCase):
         return self.runtime / 'promptd.pid.identity'
 
     def test_registers_and_invalidates(self):
-        self.assertEqual(self.run_client(['promptd'], cgroup=f'/user.slice/user-{UID}.slice/user@{UID}.service/app.slice/promptd.service'), 0)
+        self.assertEqual(self.run_client(['promptd'], cgroup=f'/user.slice/user-{UID}.slice/user@{UID}.service/app.slice/com.openwave.promptd.service'), 0)
         fields = self.record().read_text().split()
         self.assertEqual(fields[:3], [str(self.service_pid), str(UID), '777'])
         self.assertEqual(self.record().stat().st_mode & 0o777, 0o644)
-        self.assertEqual(self.run_client(['--invalidate', 'promptd'], cgroup=f'/user.slice/user-{UID}.slice/user@{UID}.service/app.slice/promptd.service'), 0)
+        self.assertEqual(self.run_client(['--invalidate', 'promptd'], cgroup=f'/user.slice/user-{UID}.slice/user@{UID}.service/app.slice/com.openwave.promptd.service'), 0)
         self.assertFalse(self.record().exists())
 
     def test_rejects_caller_outside_unit_cgroup(self):
@@ -83,19 +84,19 @@ class IdentityRegistrarTest(unittest.TestCase):
         self.assertFalse(self.record().exists())
 
     def test_rejects_claimed_pid_in_other_cgroup(self):
-        good = f'/user.slice/user-{UID}.slice/user@{UID}.service/app.slice/promptd.service'
+        good = f'/user.slice/user-{UID}.slice/user@{UID}.service/app.slice/com.openwave.promptd.service'
         self.assertNotEqual(self.run_client(['promptd'], cgroup=good, service_cgroup='/system.slice/evil.service'), 0)
         self.assertFalse(self.record().exists())
 
     def test_rejects_wrong_executable(self):
-        good = f'/user.slice/user-{UID}.slice/user@{UID}.service/app.slice/promptd.service'
+        good = f'/user.slice/user-{UID}.slice/user@{UID}.service/app.slice/com.openwave.promptd.service'
         other = Path(self.temp.name) / 'other'
         other.write_text('')
         self.assertNotEqual(self.run_client(['promptd'], cgroup=good, service_exe=other), 0)
         self.assertFalse(self.record().exists())
 
     def test_rejects_wrong_uid(self):
-        good = f'/user.slice/user-{UID}.slice/user@{UID}.service/app.slice/promptd.service'
+        good = f'/user.slice/user-{UID}.slice/user@{UID}.service/app.slice/com.openwave.promptd.service'
         self.assertNotEqual(self.run_client(['promptd'], cgroup=good, service_uid=UID + 1), 0)
         self.assertFalse(self.record().exists())
 

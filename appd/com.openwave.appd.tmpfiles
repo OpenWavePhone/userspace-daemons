@@ -1,0 +1,2 @@
+# Android install staging: written by appd, read by the Waydroid container.
+d /var/lib/waydroid-user/data/openwave-install 0711 root root -

@@ -1,7 +1,7 @@
 # OpenWave promptd
 
-`promptd` is a supervised process on the OpenWave user session bus. `/init`
-starts and restarts `/System/Services/promptd` independently of Ocean and its apps.
+`promptd` is a supervised process on the OpenWave user session bus. systemd
+starts and restarts `/System/Services/com.openwave.promptd/bin/promptd` independently of Ocean and its apps.
 The shell renders dialogs; the daemon validates requests and owns their lifetime.
 It does not grant permissions. Secret form values are returned only to the
 requesting connection and are never persisted or broadcast.

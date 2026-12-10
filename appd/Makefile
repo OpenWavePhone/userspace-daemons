@@ -31,12 +31,11 @@ $(OUT)/openwave-launch: $(OUT)/launch.o
 	$(CXX) $^ -o $@ $(RPATH) -lopenwave-applications -lQt6Network -lQt6Core
 
 install: all
-	$(PROGRAM) $(OUT)/appd $(SERVICES)/appd
-	$(PROGRAM) $(OUT)/openwave-namespace-keeper $(SERVICES)/openwave-namespace-keeper
+	$(PROGRAM) $(OUT)/appd $(SERVICES)/com.openwave.appd/bin/appd
+	$(PROGRAM) $(OUT)/openwave-namespace-keeper $(SERVICES)/com.openwave.appd/bin/openwave-namespace-keeper
 	$(PROGRAM) $(OUT)/openwave-launch $(SERVICES)/openwave-launch
 	$(DATA) $(ROOT)/config/appd/appd.conf $(DESTDIR)/etc/openwave/appd.conf
 	$(DATA) $(DBUS_CONFIG)/org.openwave.Applications.conf $(DBUS_SYSTEM)/org.openwave.Applications.conf
-	install -d -m 0711 $(DESTDIR)/var/lib/waydroid-user/data/openwave-install
-	$(DATA) appd.service $(SYSTEMD_SYSTEM)/appd.service
-	mkdir -p $(SYSTEMD_SYSTEM)/multi-user.target.wants
-	ln -sfn ../appd.service $(SYSTEMD_SYSTEM)/multi-user.target.wants/appd.service
+	$(DATA) com.openwave.appd.service $(SYSTEMD_SYSTEM)/com.openwave.appd.service
+	$(DATA) com.openwave.appd.preset $(DESTDIR)/usr/lib/systemd/system-preset/50-com.openwave.appd.preset
+	$(DATA) com.openwave.appd.tmpfiles $(DESTDIR)/usr/lib/tmpfiles.d/com.openwave.appd.conf

@@ -11,6 +11,7 @@ AutoReqProv:    no
 Requires:       openwave-platform
 Requires:       openwave-filesystem
 Requires:       openwave-runtime
+Requires:       openwave-appd
 
 %description
 permissiond is the system-bus authority for brokered application permissions

@@ -1,6 +1,6 @@
 # appd — application management
 
-systemd manages `/System/Services/appd` through `appd.service`. C/GLib manages identity, lifecycle,
+systemd manages `/System/Services/com.openwave.appd/bin/appd` through `com.openwave.appd.service`. C/GLib manages identity, lifecycle,
 processes and IPC; a small C++/Qt Core reader validates JSON bundle manifests.
 Ocean owns the compositor, dock, drawer, recent cards, and visual handoff.
 
