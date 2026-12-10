@@ -49,6 +49,7 @@ struct Job {
     std::string progressId, progressTitle, progressMessage, progressDone, progressStatus;
     double progressFraction = -2;
     bool polling = false;
+    int promptTimeouts = 0;
     bool plain = false;
     std::string removeId;
     std::string traceId, traceOperation, traceApp;
@@ -178,6 +179,14 @@ void promptResult(GObject *source, GAsyncResult *result, gpointer data)
         return;
     }
     if (!reply) {
+        // The prompt service can be busy for a few seconds while it draws the window on a slow
+        // machine; one late reply is not a lost prompt, and the next poll asks again.
+        if (error && g_error_matches(error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT) && ++job->promptTimeouts < 8) {
+            g_warning("appd: the confirmation prompt did not answer in time (%d of 8)", job->promptTimeouts);
+            g_clear_error(&error);
+            release(job);
+            return;
+        }
         g_warning("appd: the confirmation prompt failed: %s", error ? error->message : "unknown");
         g_clear_error(&error);
         job->promptId.clear();
@@ -185,6 +194,7 @@ void promptResult(GObject *source, GAsyncResult *result, gpointer data)
         release(job);
         return;
     }
+    job->promptTimeouts = 0;
     gboolean finished; const char *state, *text;
     g_variant_get(reply, "(b&s&s)", &finished, &state, &text);
     if (finished) {
