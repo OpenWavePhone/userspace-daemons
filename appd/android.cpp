@@ -569,11 +569,13 @@ void watchEvent(Job *job, const QByteArray &line)
         applyTasks(job->manager, document.object().value(QStringLiteral("packages")).toArray());
     } else if (event == QLatin1String("idle")) {
         Manager *m = job->manager;
+        const bool left = document.object().value(QStringLiteral("left")).toBool();
         guint stopped = 0;
         GHashTableIter iterator; gpointer value;
         g_hash_table_iter_init(&iterator, m->android_apps);
         while (g_hash_table_iter_next(&iterator, nullptr, &value)) {
             App *app = static_cast<App *>(value);
+            if (left) app->android_hold = 0;
             if (!g_strcmp0(app->state, "Running") && app->android_hold <= g_get_monotonic_time()) {
                 appd_state(m, app, "Stopped", nullptr); ++stopped;
             }
