@@ -28,7 +28,8 @@ class IdentityRegistrarTest(unittest.TestCase):
                    f'-DOPENWAVE_OWNER_UID={UID}', f'-DOPENWAVE_SOCKET_PATH="{self.socket_path}"',
                    f'-DOPENWAVE_ROOT_SERVICE_UID={UID}', f'-DOPENWAVE_OCEAN_UID={UID}',
                    f'-DOPENWAVE_DIAGNOSTICS_UID={UID}', f'-DOPENWAVE_CLIENT_EXECUTABLE="{self.client}"',
-                   f'-DOPENWAVE_IDLE_MILLISECONDS=3000', f'-DOPENWAVE_SERVICES_DIR="{base}"']
+                   f'-DOPENWAVE_IDLE_MILLISECONDS=3000', f'-DOPENWAVE_SERVICES_DIR="{base}"',
+                   f'-DOPENWAVE_IDENTITY_DIR="{base}/identity.d"']
         self.server = base / 'openwave-identityd'
         subprocess.run(['cc', '-Wall', '-Werror', *defines, '-o', str(self.server), str(SOURCE / 'identityd.c'),
                         str(SOURCE / 'services.c')], check=True)
@@ -99,6 +100,47 @@ class IdentityRegistrarTest(unittest.TestCase):
         good = f'/user.slice/user-{UID}.slice/user@{UID}.service/app.slice/com.openwave.promptd.service'
         self.assertNotEqual(self.run_client(['promptd'], cgroup=good, service_uid=UID + 1), 0)
         self.assertFalse(self.record().exists())
+
+    def dropin(self, name='half', mode=0o644, **fields):
+        directory = Path(self.temp.name) / 'identity.d'
+        directory.mkdir(mode=0o755, exist_ok=True)
+        executable = Path(self.temp.name) / f'com.openwave.{name}' / 'bin' / f'{name}d'
+        executable.parent.mkdir(parents=True, exist_ok=True)
+        executable.write_text('')
+        values = dict(record=f'{name}.pid', unit=f'com.openwave.{name}.service', executable=str(executable),
+                      uid=str(UID), scope='system')
+        values.update(fields)
+        path = directory / f'{name}.identity'
+        path.write_text(''.join(f'{key}={value}\n' for key, value in values.items() if value is not None))
+        path.chmod(mode)
+        return executable
+
+    def test_registers_a_service_from_a_drop_in_record(self):
+        executable = self.dropin()
+        self.assertEqual(self.run_client(['half'], cgroup='/system.slice/com.openwave.half.service', service_exe=executable), 0)
+        self.assertEqual((self.runtime / 'half.pid.identity').read_text().split()[:3], [str(self.service_pid), str(UID), '777'])
+        self.assertEqual(self.run_client(['--invalidate', 'half'], cgroup='/system.slice/com.openwave.half.service', service_exe=executable), 0)
+        self.assertFalse((self.runtime / 'half.pid.identity').exists())
+
+    def test_drop_in_record_binds_the_unit_and_executable(self):
+        executable = self.dropin()
+        self.assertNotEqual(self.run_client(['half'], cgroup='/system.slice/other.service', service_exe=executable), 0)
+        self.assertNotEqual(self.run_client(['half'], cgroup='/system.slice/com.openwave.half.service'), 0)
+        self.assertFalse((self.runtime / 'half.pid.identity').exists())
+
+    def test_rejects_unsafe_drop_in_records(self):
+        for label, kwargs in {'group-writable': dict(mode=0o664), 'outside the service tree': dict(executable='/usr/bin/sh'),
+                              'parent escape': dict(executable=str(Path(self.temp.name) / '..' / 'x')),
+                              'bad unit': dict(unit='evil'), 'bad record': dict(record='../x.pid'),
+                              'no scope': dict(scope=None), 'no uid': dict(uid=None)}.items():
+            with self.subTest(label):
+                executable = self.dropin(**kwargs)
+                self.assertNotEqual(self.run_client(['half'], cgroup='/system.slice/com.openwave.half.service', service_exe=executable), 0)
+                self.assertFalse((self.runtime / 'half.pid.identity').exists())
+
+    def test_a_drop_in_cannot_replace_a_built_in_service(self):
+        executable = self.dropin('promptd')
+        self.assertNotEqual(self.run_client(['promptd'], cgroup='/system.slice/com.openwave.promptd.service', service_exe=executable), 0)
 
     def test_rejects_unknown_service(self):
         self.assertNotEqual(self.run_client(['nonexistent']), 0)
