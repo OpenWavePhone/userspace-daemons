@@ -26,6 +26,8 @@ private:
     bool bindApplicationRegistry(GError **error);
     bool identity(const char *sender, PermissionIdentity *identity);
     bool broker(const char *sender);
+    bool supervised(const char *sender, const char *name, const char *pidfile, bool session);
+    bool extensionQuerier(const char *sender, const QString &permission);
     void method(const char *sender, const char *method, GVariant *, GDBusMethodInvocation *);
     void request(const QString &sender, const PermissionIdentity &, const QString &permission, bool brokered, GDBusMethodInvocation *, bool launch = false);
     void respond(Waiter &, const QString &state);

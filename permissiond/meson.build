@@ -14,7 +14,7 @@ xml = cpp.find_library('openwave-xml')
 
 permissiond = executable('permissiond',
     ['main.cpp', 'PermissionService.cpp', 'PolicyStore.cpp',
-     'LifecycleBridge.cpp', 'PermissionRegistry.cpp'],
+     'LifecycleBridge.cpp', 'PermissionRegistry.cpp', 'PermissionExtensions.cpp'],
     cpp_args: ['-fPIC', '-DQT_NO_DEBUG'],
     link_args: ['-Wl,-rpath,/usr/lib64:/usr/lib'],
     dependencies: [qt_core, glib, identity, xml],

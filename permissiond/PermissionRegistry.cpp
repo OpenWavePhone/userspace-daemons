@@ -1,4 +1,5 @@
 #include "PermissionRegistry.h"
+#include "PermissionExtensions.h"
 #include "PolicyStore.h"
 
 PermissionRegistry::PermissionRegistry()
@@ -12,6 +13,11 @@ PermissionRegistry::PermissionRegistry()
     add({"location", "Location", "Access location through the system location service."});
     add({"photos", "Photos and media library", "Access media through the system media service."});
     add({"notifications", "Notifications", "Send notifications through the system notification service."});
+    for (const auto &extension : PermissionExtensions::installed()) add(extension.definition);
+}
+QStringList PermissionRegistry::builtInIds()
+{
+    return {"files.read", "files.write", "files.directory", "files.library", "camera", "microphone", "location", "photos", "notifications"};
 }
 bool PermissionRegistry::add(PermissionDefinition entry)
 {

@@ -1,4 +1,5 @@
 #include "PolicyStore.h"
+#include "PermissionExtensions.h"
 #include "../../sdk/libopenwave-application-data/application-id.h"
 #include <QDateTime>
 #include <QDir>
@@ -19,7 +20,7 @@ QJsonObject PermissionPolicy::json() const
         {"instance", instance}, {"applicationDigest", applicationDigest}, {"createdAt", created}, {"modifiedAt", modified}, {"expiresAt", expires}, {"revocationPending", revocationPending}, {"requestedAt", requestedAt}};
 }
 PolicyStore::PolicyStore(QString directory) : m_directory(std::move(directory)) {}
-QStringList PolicyStore::permissions() { return {"files.read", "files.write", "files.directory", "files.library"}; }
+QStringList PolicyStore::permissions() { return QStringList{"files.read", "files.write", "files.directory", "files.library"} + PermissionExtensions::supported(); }
 bool PolicyStore::validState(const QString &state) { return QStringList{"granted", "denied", "not-determined", "restricted"}.contains(state); }
 bool PolicyStore::validDuration(const QString &duration) { return QStringList{"permanent", "session", "application", "once"}.contains(duration); }
 bool PolicyStore::validPermission(const QString &permission)
@@ -78,13 +79,15 @@ bool PolicyStore::load(QString *error)
         p.expires = row.value("expiresAt").toInteger();
         p.requestedAt = row.value("requestedAt").toInteger();
         if (user < 0 || user > 0xffffffffLL || !identifier.match(p.application).hasMatch()
-            || !validPermission(p.permission) || (!permissions().contains(p.permission) && (p.state != "restricted" || p.duration != "permanent"))
+            || !validPermission(p.permission)
             || !validState(p.state) || !validDuration(p.duration) || p.requestedAt < 0 || p.requestedAt > p.modified
             || (p.duration == "application" && p.instance.isEmpty()) || p.instance.size() > 512
             || (!p.applicationDigest.isEmpty() && !QRegularExpression("^[a-f0-9]{64}$").match(p.applicationDigest).hasMatch())
             || p.duration == "once" || p.created <= 0 || p.modified < p.created || p.session.size() > 128) {
             *error = "Invalid permission record"; return false;
         }
+        // A permission added by a package that is no longer installed stays on record but is not honoured.
+        if (!permissions().contains(p.permission)) { p.state = "restricted"; p.duration = "permanent"; }
         p.user = user;
         const auto id = key(p.user, p.application, p.permission);
         if (parsed.contains(id)) { *error = "Duplicate permission record"; return false; }
