@@ -31,6 +31,9 @@
 #ifndef OPENWAVE_OWNER_UID
 #define OPENWAVE_OWNER_UID 0
 #endif
+#ifndef OPENWAVE_IDENTITY_DIR
+#define OPENWAVE_IDENTITY_DIR "/etc/openwave/identity.d"
+#endif
 #ifndef OPENWAVE_SOCKET_PATH
 #define OPENWAVE_SOCKET_PATH "/run/openwave/identity.sock"
 #endif
