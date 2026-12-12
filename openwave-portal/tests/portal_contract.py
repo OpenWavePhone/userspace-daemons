@@ -170,6 +170,14 @@ def main():
                 GLib.Variant("(o)", (cancelled,)), "(us)")[0] == 2
             call(requester, "TakeResult", GLib.Variant("(o)", (cancelled,)), "(uasah)")
 
+            package = storage / "sample.rpm"
+            package.write_bytes(b"\xed\xab\xee\xdb\x03\x00" + bytes(90))
+            chooser = call(requester, "OpenFile", options(mime_types=["application/x-rpm"]), "(o)")[0]
+            call(backend, "CompleteRequest",
+                GLib.Variant("(ouas)", (chooser, 1, [str(package)])), "()")
+            taken = call(requester, "TakeResult", GLib.Variant("(o)", (chooser,)), "(uasah)")
+            assert taken[0] == 1 and taken[1] == ["sample.rpm"]
+
             text = storage / "wrong-type.txt"
             text.write_text("not an image")
             rejected = call(requester, "OpenFile", options(mime_types=["image/png"]), "(o)")[0]

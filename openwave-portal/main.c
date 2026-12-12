@@ -237,6 +237,8 @@ static gboolean allowed_type(Request *request, const char *path)
     else if (length >= 12 && memcmp(header, "RIFF", 4) == 0
         && memcmp(header + 8, "WEBP", 4) == 0)
         known = "image/webp";
+    else if (length >= 4 && memcmp(header, "\xed\xab\xee\xdb", 4) == 0)
+        known = "application/x-rpm";
     gboolean uncertain = FALSE;
     char *content_type = known ? NULL : g_content_type_guess(path,
         (const guchar *) header, length, &uncertain);
