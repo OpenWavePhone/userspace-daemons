@@ -22,6 +22,7 @@ typedef struct {
     guint agent_registration;
     char *pairing_device;
     char *bluez_owner;
+    struct Cellular *cellular;
 } Service;
 
 void emit_signal(Service *service, const char *name);
