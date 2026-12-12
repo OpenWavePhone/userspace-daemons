@@ -5,6 +5,7 @@
 #include "wifi.h"
 #include "bluetooth.h"
 #include "hostname.h"
+#include "cellular.h"
 
 static gboolean authorized_control(GDBusConnection *bus, const char *sender, const char *method)
 {
@@ -18,11 +19,13 @@ static gboolean authorized_control(GDBusConnection *bus, const char *sender, con
         && g_variant_lookup(fields, "ProcessID", "u", &pid);
     g_variant_unref(fields); g_variant_unref(reply);
     if (!valid) return FALSE;
-    if (uid == 0) return TRUE; /* Existing root maintenance interface. */
+    if (uid == 0) return TRUE;
     struct passwd *ocean = getpwnam("ocean");
     if (!ocean || uid != ocean->pw_uid) return FALSE;
     if ((g_str_equal(method, "SetWifiEnabled") || g_str_equal(method, "RequestWifiScan")
-         || g_str_equal(method, "SetBluetoothEnabled"))
+         || g_str_equal(method, "SetBluetoothEnabled")
+         || g_str_equal(method, "GetCellularNumber")
+         || g_str_equal(method, "SetCellularEnabled"))
         && openwave_supervised_process_uid(uid, pid, "/run/openwave/ocean.pid", ocean->pw_uid))
         return TRUE;
     GVariant *identity = openwave_resolve_caller(bus, sender, NULL);
@@ -53,6 +56,18 @@ static void handle_method(GDBusConnection *connection, const char *sender,
     if (g_str_equal(method, "GetState")) {
         g_dbus_method_invocation_return_value(invocation,
             g_variant_new("(@a{sv})", get_state(service)));
+        return;
+    }
+    if (g_str_equal(method, "GetCellularNumber")) {
+        g_dbus_method_invocation_return_value(invocation,
+            g_variant_new("(s)", cellular_number(service)));
+        return;
+    }
+    if (g_str_equal(method, "SetCellularEnabled")) {
+        gboolean enabled;
+        g_variant_get(parameters, "(b)", &enabled);
+        set_cellular_enabled(service, enabled);
+        g_dbus_method_invocation_return_value(invocation, NULL);
         return;
     }
     if (g_str_equal(method, "SetDeviceName")) {

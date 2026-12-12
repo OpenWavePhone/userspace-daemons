@@ -2,6 +2,7 @@
 #include "dbus.h"
 #include "bluetooth.h"
 #include "bluetooth_agent.h"
+#include "cellular.h"
 #include "hostname.h"
 #include "network_manager.h"
 
@@ -33,6 +34,7 @@ int main(void)
     g_bus_own_name_on_connection(service.bus, BUS_NAME,
                                  G_BUS_NAME_OWNER_FLAGS_NONE, NULL, NULL, NULL, NULL);
     watch_bluetooth(&service);
+    watch_cellular(&service);
     watch_hostname(&service);
     start_network_manager(&service);
     g_main_loop_run(service.loop);
