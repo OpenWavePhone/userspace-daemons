@@ -1,5 +1,6 @@
 #include "../PolicyStore.h"
 #include "../PermissionRegistry.h"
+#include "../PermissionExtensions.h"
 #include <QFile>
 #include <QJsonDocument>
 #include <QTemporaryDir>
@@ -19,6 +20,52 @@ private slots:
         QVERIFY(!PolicyStore::validPermission(QString("files.read") + QChar(0)));
         QVERIFY(!registry.add({"camera", "Replacement", ""}));
         QVERIFY(!PolicyStore::permissions().contains("sensors.future"));
+    }
+    static void writeExtension(const QString &directory, const QString &name, const QByteArray &json, mode_t mode = 0644) {
+        QFile file(directory + "/" + name); QVERIFY(file.open(QIODevice::WriteOnly)); file.write(json); file.close();
+        QVERIFY(!chmod(QFile::encodeName(file.fileName()).constData(), mode));
+    }
+    static QByteArray extension(const QString &id, const QString &querier = "{\"service\":\"com.openwave.half\",\"pidfile\":\"/run/openwave/half.pid\"}") {
+        return "{\"id\":\"" + id.toUtf8() + "\",\"label\":\"See connected devices\",\"description\":\"Know which hardware is present.\",\"supported\":true,\"queriers\":[" + querier.toUtf8() + "]}";
+    }
+    void packageExtensionsAddProtectedPermissions() {
+        QTemporaryDir directory; QVERIFY(!chmod(QFile::encodeName(directory.path()).constData(), 0755));
+        writeExtension(directory.path(), "hardware.json", extension("hardware.devices"));
+        writeExtension(directory.path(), "session.json", extension("session.thing", "{\"service\":\"org.example.broker\",\"pidfile\":\"/run/openwave/broker.pid\",\"scope\":\"user\"}"));
+        QStringList problems; const auto loaded = PermissionExtensions::load(directory.path(), getuid(), &problems);
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+        QCOMPARE(loaded.size(), 2);
+        QCOMPARE(loaded[0].definition.id, "hardware.devices"); QVERIFY(loaded[0].supported); QVERIFY(!loaded[0].queriers[0].session);
+        QCOMPARE(loaded[0].queriers[0].service, "com.openwave.half");
+        QVERIFY(loaded[1].queriers[0].session);
+    }
+    void extensionsAreRefusedUnlessTrustedAndWellFormed() {
+        QTemporaryDir directory; QVERIFY(!chmod(QFile::encodeName(directory.path()).constData(), 0755));
+        writeExtension(directory.path(), "group-writable.json", extension("a.one"), 0664);
+        writeExtension(directory.path(), "builtin.json", extension("camera"));
+        writeExtension(directory.path(), "bad-path.json", extension("a.two", "{\"service\":\"x.y\",\"pidfile\":\"/tmp/x.pid\"}"));
+        writeExtension(directory.path(), "bad-scope.json", extension("a.three", "{\"service\":\"x.y\",\"pidfile\":\"/run/openwave/x.pid\",\"scope\":\"root\"}"));
+        writeExtension(directory.path(), "bad-service.json", extension("a.four", "{\"service\":\"../x\",\"pidfile\":\"/run/openwave/x.pid\"}"));
+        writeExtension(directory.path(), "garbage.json", "not json");
+        writeExtension(directory.path(), "traversal.json", extension("../a"));
+        writeExtension(directory.path(), "duplicate-a.json", extension("a.dup"));
+        writeExtension(directory.path(), "duplicate-b.json", extension("a.dup"));
+        QStringList problems; const auto loaded = PermissionExtensions::load(directory.path(), getuid(), &problems);
+        QCOMPARE(loaded.size(), 1); QCOMPARE(loaded[0].definition.id, "a.dup"); QCOMPARE(problems.size(), 8);
+        QVERIFY(PermissionExtensions::load(directory.path(), getuid() + 1).isEmpty());
+        QVERIFY(!chmod(QFile::encodeName(directory.path()).constData(), 0775));
+        QVERIFY(PermissionExtensions::load(directory.path(), getuid()).isEmpty());
+        QVERIFY(PermissionExtensions::load(directory.path() + "/missing", getuid()).isEmpty());
+    }
+    void permissionsOfARemovedPackageStayOnRecordButAreNotHonoured() {
+        QTemporaryDir directory; QString error; PolicyStore store(directory.path()); QVERIFY(store.load(&error));
+        PermissionPolicy p; p.application = "reader"; p.permission = "files.read"; p.state = "granted"; p.duration = "permanent";
+        p.requestedAt = QDateTime::currentMSecsSinceEpoch(); QVERIFY(store.set(p, &error));
+        QFile file(directory.filePath("policies.json")); QVERIFY(file.open(QIODevice::ReadOnly)); auto bytes = file.readAll(); file.close();
+        bytes.replace("files.read", "hardware.devices");
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate)); file.write(bytes); file.close();
+        PolicyStore reloaded(directory.path()); QVERIFY2(reloaded.load(&error), qPrintable(error));
+        QCOMPARE(reloaded.get(0, "reader", "hardware.devices", "a").state, "restricted");
     }
     void applicationLifetimeAndUninstall() {
         QTemporaryDir directory; QString error; PolicyStore store(directory.path()); QVERIFY(store.load(&error));

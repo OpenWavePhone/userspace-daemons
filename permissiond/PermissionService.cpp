@@ -1,4 +1,5 @@
 #include "PermissionService.h"
+#include "PermissionExtensions.h"
 #include <QDateTime>
 #include <QDebug>
 #include <QUuid>
@@ -146,10 +147,21 @@ bool PermissionService::identity(const char *sender, PermissionIdentity *id)
 }
 bool PermissionService::broker(const char *sender)
 {
+    return supervised(sender, "org.openwave.portal", "/run/openwave/portal.pid", true);
+}
+bool PermissionService::supervised(const char *sender, const char *name, const char *pidfile, bool session)
+{
     GError *error = nullptr;
-    char *owner = openwave_session_service_owner(m_bus, "org.openwave.portal", "/run/openwave/portal.pid", &error);
+    char *owner = session ? openwave_session_service_owner(m_bus, name, pidfile, &error)
+                          : openwave_service_owner(m_bus, name, pidfile, &error);
     const bool okay = owner && !strcmp(owner, sender);
     g_free(owner); g_clear_error(&error); return okay;
+}
+bool PermissionService::extensionQuerier(const char *sender, const QString &permission)
+{
+    for (const auto &querier : PermissionExtensions::queriers(permission))
+        if (supervised(sender, querier.service.toUtf8().constData(), querier.pidfile.toUtf8().constData(), querier.session)) return true;
+    return false;
 }
 void PermissionService::dispatch(GDBusConnection *, const char *sender, const char *, const char *, const char *method,
     GVariant *arguments, GDBusMethodInvocation *call, void *data)
@@ -161,7 +173,7 @@ void PermissionService::method(const char *sender, const char *method, GVariant 
     if (!strcmp(method, "QueryFor")) {
         const char *subject, *permission, *correlation; g_variant_get(args, "(&s&s&s)", &subject, &permission, &correlation);
         PermissionIdentity id;
-        if (!broker(sender) || !identity(subject, &id)) { fail(call, "A supervised broker and live subject are required"); return; }
+        if (!(broker(sender) || extensionQuerier(sender, QString::fromUtf8(permission))) || !identity(subject, &id)) { fail(call, "A supervised broker and live subject are required"); return; }
         if (!g_uuid_string_is_valid(correlation) || !PolicyStore::validPermission(QString::fromUtf8(permission))) { fail(call, "Invalid broker query"); return; }
         const auto state = id.trusted && PolicyStore::permissions().contains(QString::fromUtf8(permission)) ? QStringLiteral("granted")
             : m_store.get(id.user, id.app, QString::fromUtf8(permission), id.session, id.instance).state;
