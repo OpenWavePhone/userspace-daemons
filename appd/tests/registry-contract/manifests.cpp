@@ -10,6 +10,7 @@ extern "C" void appd_services_event(Manager *, const char *, App *, Instance *) 
 extern "C" void appd_android_support_scan(Manager *, GHashTable *) {}
 extern "C" void appd_desktop_scan(Manager *, GHashTable *) {}
 extern "C" void appd_desktop_attach_android(Manager *) {}
+extern "C" void appd_desktop_sync_user(Manager *) {}
 extern "C" void appd_defaults_refresh(Manager *) {}
 static void check(bool okay, const char *message)
 { if (!okay) { std::fprintf(stderr, "%s\n", message); std::exit(1); } }

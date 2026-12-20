@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "appd.h"
+#include "user-entries.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -20,6 +21,10 @@
 
 #ifndef APPD_ANDROID_ROOT
 #define APPD_ANDROID_ROOT "/var/lib/openwave/app-identities/android"
+#endif
+
+#ifndef APPD_SYSTEM_ENTRIES
+#define APPD_SYSTEM_ENTRIES "/usr/share/applications"
 #endif
 
 #ifndef APPD_DATA_DIRS
@@ -167,6 +172,36 @@ static void apply_entry(Manager *m, App *app, DesktopEntry *entry)
     seal(app);
 }
 
+static char *sandbox_program(const char *name)
+{
+    static const char *const directories[] = {"/usr/bin", "/bin", "/usr/sbin", "/sbin", NULL};
+    if (g_path_is_absolute(name))
+        return g_file_test(name, G_FILE_TEST_IS_EXECUTABLE) && !g_file_test(name, G_FILE_TEST_IS_DIR) ? g_strdup(name) : NULL;
+    for (guint i = 0; !strchr(name, '/') && directories[i]; ++i) {
+        char *path = g_build_filename(directories[i], name, NULL);
+        if (g_file_test(path, G_FILE_TEST_IS_EXECUTABLE) && !g_file_test(path, G_FILE_TEST_IS_DIR)) return path;
+        g_free(path);
+    }
+    return NULL;
+}
+
+static char **linux_command(DesktopEntry *entry)
+{
+    static const char *const none[] = {NULL};
+    DesktopExecContext context = {.files = none, .uris = none, .name = entry->name, .desktop_path = entry->path};
+    char **argv = entry->exec && !entry->terminal ? desktop_exec_expand(entry, NULL, &context, NULL) : NULL;
+    char *program = argv && argv[0] ? sandbox_program(argv[0]) : NULL;
+    if (!program) {
+        g_strfreev(argv);
+        argv = g_new0(char *, 2);
+        argv[0] = g_strdup("");
+        return argv;
+    }
+    g_free(argv[0]);
+    argv[0] = program;
+    return argv;
+}
+
 static App *linux_app(Manager *m, DesktopEntry *entry)
 {
     char *base = g_strndup(entry->id, strlen(entry->id) - strlen(".desktop"));
@@ -183,15 +218,14 @@ static App *linux_app(Manager *m, DesktopEntry *entry)
     app->permissions = g_new0(char *, 1);
     app->opens = g_new0(char *, 1);
     app->mime_types = g_new0(char *, 1);
-    app->argv = g_new0(char *, 2);
-    app->argv[0] = g_strdup("");
+    app->argv = linux_command(entry);
     app->state = g_strdup("Stopped");
     app->error = g_strdup("");
     app->single = TRUE;
     app->linux_app = TRUE;
     app->digest = g_compute_checksum_for_string(G_CHECKSUM_SHA256, entry->path, -1);
     apply_entry(m, app, entry);
-    app->visible = FALSE;
+    app->visible = app->visible && *app->argv[0];
     seal(app);
     return app;
 }
@@ -225,7 +259,7 @@ void appd_desktop_scan(Manager *m, GHashTable *candidates)
                 g_free(owner); continue;
             }
             g_free(owner);
-            if (entry->package) continue;
+            if (entry->package || entry->generated) continue;
             if (entry->app_id && !launcher_exec(entry)) {
                 g_warning("appd: desktop entry %s does not use the trusted launcher; ignoring its identity", entry->path);
                 g_clear_pointer(&entry->app_id, g_free);
@@ -275,6 +309,36 @@ void appd_desktop_attach_android(Manager *m)
         app->categories = android_categories(app);
         app->visible = TRUE;
     }
+}
+
+static void add_user_entry(GHashTable *entries, App *app)
+{
+    if (!app->id || app->removing || app->linux_app || !app->visible || !strcmp(app->id, "com.openwave.shell")) return;
+    char *file = app->desktop_id && *app->desktop_id ? g_strdup(app->desktop_id) : g_strconcat(app->id, ".desktop", NULL);
+    char *system = g_build_filename(APPD_SYSTEM_ENTRIES, file, NULL);
+    if (desktop_id_valid(file) && !g_file_test(system, G_FILE_TEST_EXISTS)) {
+        char *icon = app->icon && g_str_has_prefix(app->icon, "file://") ? g_filename_from_uri(app->icon, NULL, NULL) : NULL;
+        g_hash_table_insert(entries, g_strdup(file), user_entry_text(LAUNCHER, app->id, app->name, icon));
+        g_free(icon);
+    }
+    g_free(system);
+    g_free(file);
+}
+
+void appd_desktop_sync_user(Manager *m)
+{
+    if (!m->home || !m->apps) return;
+    GHashTable *entries = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+    GHashTable *tables[] = {m->apps, m->android_apps};
+    for (guint i = 0; i < G_N_ELEMENTS(tables); ++i) {
+        GHashTableIter iter; gpointer value;
+        if (!tables[i]) continue;
+        g_hash_table_iter_init(&iter, tables[i]);
+        while (g_hash_table_iter_next(&iter, NULL, &value)) add_user_entry(entries, value);
+    }
+    if (!user_entries_sync(m->home, m->uid, m->gid, entries))
+        g_warning("appd: could not write the desktop entries in %s/.local/share/applications", m->home);
+    g_hash_table_unref(entries);
 }
 
 App *appd_app_for_desktop_id(Manager *m, const char *desktop_id)

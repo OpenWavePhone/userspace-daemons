@@ -4,7 +4,7 @@ set(CMAKE_CXX_STANDARD 17)
 find_package(Qt6 REQUIRED COMPONENTS Core)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)
-add_executable(association-test test.cpp ../../defaults.c ../../file-types.cpp ../../file-delivery.c ../../desktop.c ../../mimeapps.c ../../desktop-registry.c)
+add_executable(association-test test.cpp ../../defaults.c ../../file-types.cpp ../../file-delivery.c ../../desktop.c ../../mimeapps.c ../../desktop-registry.c ../../user-entries.c ../../android-support.c)
 target_compile_definitions(association-test PRIVATE
     APPD_DEFAULTS_DIRECTORY="${CMAKE_CURRENT_BINARY_DIR}/defaults"
     APPD_SYSTEM_APPLICATIONS="${CMAKE_CURRENT_BINARY_DIR}/fixture/system"

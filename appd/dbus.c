@@ -1,6 +1,7 @@
 #include "appd.h"
 #include <OpenWave/OpenWaveXml.h>
 #include <OpenWave/OpenWaveIdentity.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -49,6 +50,25 @@ static gboolean trusted_renderer(Manager *m, guint uid, guint pid)
     if (!okay) g_warning("appd: renderer authentication rejected uid=%u pid=%u executable=%s (supervisor proof or executable mismatch)",
         uid, pid, exe ? exe : "unreadable");
     g_free(exe); return okay;
+}
+static guint parent_process(guint pid)
+{
+    char *path = g_strdup_printf("/proc/%u/stat", pid), *contents = NULL;
+    g_file_get_contents(path, &contents, NULL, NULL); g_free(path);
+    const char *end = contents ? strrchr(contents, ')') : NULL;
+    guint parent = 0;
+    if (!end || sscanf(end + 1, " %*c %u", &parent) != 1) parent = 0;
+    g_free(contents); return parent;
+}
+static gboolean shell_launch(Manager *m, guint uid, guint pid, const char *member)
+{
+    if (uid != m->uid || strcmp(member, "Launch")) return FALSE;
+    char *path = g_strdup_printf("/proc/%u/exe", pid);
+    char *exe = g_file_read_link(path, NULL); g_free(path);
+    gboolean launcher = !g_strcmp0(exe, "/System/Services/openwave-launch");
+    g_free(exe);
+    guint parent = launcher ? parent_process(pid) : 0;
+    return parent > 1 && trusted_renderer(m, uid, parent);
 }
 static void method(GDBusConnection *connection, const char *sender, const char *path,
     const char *interface, const char *member, GVariant *parameters, GDBusMethodInvocation *call, gpointer data);
@@ -203,6 +223,7 @@ static void method(GDBusConnection *connection, const char *sender, const char *
                 && !openwave_supervised_session_process(uid, pid, "/run/openwave/promptd.pid")
                 && !openwave_supervised_process(uid, pid, "/run/openwave/powerd.pid")
                 && !openwave_supervised_process(uid, pid, "/run/openwave/connectivityd.pid")
+                && !openwave_supervised_process(uid, pid, "/run/openwave/ofono.pid")
                 && !openwave_supervised_session_process(uid, pid, "/run/openwave/wallpaper.pid")) {
                 failure(call, "Only supervised identity consumers may resolve other applications"); return;
             }
@@ -232,7 +253,7 @@ static void method(GDBusConnection *connection, const char *sender, const char *
         if (app && !appd_trusted_app(app)) appd_revoke(m, app);
         g_dbus_method_invocation_return_value(call, NULL); return;
     }
-    if (!caller && !privileged && !diagnostics && uid != 0) { failure(call, "A managed application or privileged system process is required"); return; }
+    if (!caller && !privileged && !diagnostics && uid != 0 && !shell_launch(m, uid, pid, member)) { failure(call, "A managed application or privileged system process is required"); return; }
     gboolean renderer = m->renderer && !strcmp(m->renderer, sender) && pid == m->renderer_pid;
     gboolean association_editor = caller && uid == m->uid
         && (!strcmp(caller->app->id, "com.openwave.settings") || !strcmp(caller->app->id, "com.openwave.files"))
@@ -380,16 +401,15 @@ static void method(GDBusConnection *connection, const char *sender, const char *
         g_message("appd: renderer authenticated sender=%s uid=%u pid=%u", sender, uid, pid);
         g_dbus_method_invocation_return_value(call, NULL); return;
     }
-    if (!strcmp(member, "SetKeyboardColour")) {
-        if (!renderer) { failure(call, "Only the registered compositor can set the keyboard colour"); return; }
-        const char *hue_text, *saturation_text;
-        g_variant_get(parameters, "(&s&s)", &hue_text, &saturation_text);
-        guint64 hue = 0, saturation = 0;
-        if (!g_ascii_string_to_unsigned(hue_text, 10, 0, 1000, &hue, NULL)
-            || !g_ascii_string_to_unsigned(saturation_text, 10, 0, 1000, &saturation, NULL)) {
-            failure(call, "Colour values must be between 0 and 1000"); return;
+    if (!strcmp(member, "SendAndroidInput")) {
+        if (!renderer) { g_dbus_method_invocation_return_dbus_error(call, "org.openwave.Applications.Error",
+            "Only the registered compositor can type into Android"); return; }
+        const char *action, *value;
+        g_variant_get(parameters, "(&s&s)", &action, &value);
+        if (!appd_android_input(m, action, value)) {
+            g_dbus_method_invocation_return_dbus_error(call, "org.openwave.Applications.Error",
+                "Android is not accepting keyboard input"); return;
         }
-        appd_android_keyboard_colour(m, (guint)hue, (guint)saturation);
         g_dbus_method_invocation_return_value(call, NULL); return;
     }
     if (!strcmp(member, "ShowApplicationDetails")) {
@@ -501,9 +521,6 @@ static void method(GDBusConnection *connection, const char *sender, const char *
     else g_variant_get(parameters, "(&s)", &id);
     App *app = appd_lookup(m, id);
     if (!app) { failure(call, "Application is not installed"); g_strfreev(arguments); return; }
-    if (app->linux_app && (!strcmp(member, "Launch") || !strcmp(member, "Activate"))) {
-        failure(call, "Launching traditional Linux applications is not supported without a verified execution policy"); g_strfreev(arguments); return;
-    }
     if (!strcmp(member, "GetApplicationInfo")) {
         g_dbus_method_invocation_return_value(call, g_variant_new("(@a{sv})", appd_info(m, app, NULL)));
     } else if (!strcmp(member, "Terminate")) {

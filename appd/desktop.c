@@ -435,6 +435,7 @@ DesktopEntry *desktop_entry_parse(const char *path, const char *id, const char *
     entry->accepts_paths = g_key_file_get_boolean(file, GROUP, "X-OpenWave-AcceptsPaths", NULL);
     entry->trusted_source = !user && desktop_file_trusted(path);
     entry->user_source = user;
+    entry->generated = g_key_file_get_boolean(file, GROUP, "X-OpenWave-Generated", NULL);
     char *app_id = g_key_file_get_string(file, GROUP, "X-OpenWave-AppId", NULL);
     if (app_id && strlen(app_id) <= 128 && g_regex_match(identifier_pattern(), app_id, 0, NULL)) entry->app_id = app_id;
     else g_free(app_id);

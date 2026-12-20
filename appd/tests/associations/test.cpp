@@ -184,6 +184,8 @@ int main(int argc, char **argv) {
         entry("Claim", qPrintable(launcher("org.test.victim")), "X-OpenWave-AppId=org.test.victim\nMimeType=text/csv;\n").toUtf8());
     QFile::link(system + "/org.test.linkclaim/share/applications/org.test.linkclaim.desktop", shared + "/org.test.linkclaim.desktop");
     writeFile(storage.filePath(".local/share/applications/userland.desktop"), entry("Userland", "userland", "MimeType=application/pdf;\n").toUtf8());
+    writeFile(shared + "/runnable.desktop", entry("Runnable", "sh -c \"echo hi\" %F", "").toUtf8());
+    writeFile(shared + "/console.desktop", entry("Console", "sh", "Terminal=true\n").toUtf8());
     writeFile(storage.filePath(".local/share/applications/org.test.viewer.desktop"),
         entry("Impostor", "/bin/evil", "X-OpenWave-AppId=org.test.viewer\nMimeType=application/pdf;\n").toUtf8());
     writeFile(storage.filePath(".local/share/applications/waydroid.com.example.reader.desktop"),
@@ -216,6 +218,12 @@ int main(int argc, char **argv) {
     CHECK(!appd_app_for_desktop_id(&m, "hidden.desktop"));
     CHECK(!appd_app_for_desktop_id(&m, "broken.desktop"));
     CHECK(userland && userland->linux_app);
+    CHECK(userland && !userland->visible && !*userland->argv[0]);
+    App *runnable = appd_app_for_desktop_id(&m, "runnable.desktop"), *console = appd_app_for_desktop_id(&m, "console.desktop");
+    CHECK(runnable && runnable->linux_app && runnable->visible);
+    CHECK(runnable && g_str_has_suffix(runnable->argv[0], "/sh") && !g_strcmp0(runnable->argv[1], "-c")
+        && !g_strcmp0(runnable->argv[2], "echo hi") && !runnable->argv[3]);
+    CHECK(console && !console->visible && !*console->argv[0]);
     CHECK(!g_strcmp0(appd_app_for_desktop_id(&m, "org.test.viewer.desktop")->id, "org.test.viewer"));
     CHECK(!appd_handler_valid(&m, "pdf", editor->id));
     CHECK(!appd_handler_valid(&m, "pdf", userland->id));

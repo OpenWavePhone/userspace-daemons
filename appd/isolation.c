@@ -287,7 +287,7 @@ gboolean appd_prepare_isolation(Manager *m, Instance *instance, GError **error)
     temporary = g_build_filename(instance->runtime, "shm", NULL);
     okay = !mkdir(temporary, 0700) && !chown(temporary, instance->uid, instance->uid); g_free(temporary);
     if (!okay) goto failure;
-    if (openwave_selinux_restore(instance->app->bundle)
+    if ((*instance->app->bundle && openwave_selinux_restore(instance->app->bundle))
         || openwave_selinux_restore(instance->data)
         || openwave_selinux_restore(instance->runtime)) goto failure;
     return TRUE;
@@ -330,7 +330,7 @@ int appd_enforce_isolation(Instance *instance)
     int fd = syscall(SYS_landlock_create_ruleset, &policy, sizeof(policy), 0);
     if (fd < 0) return -1;
     const char *ro[] = {"/usr", "/lib", "/lib64", "/etc", "/proc", "/sys", "/run/openwave", "/run/dbus", "/run/NetworkManager", NULL};
-    int result = allow_path(fd, instance->app->bundle, read | LANDLOCK_ACCESS_FS_EXECUTE, TRUE);
+    int result = *instance->app->bundle ? allow_path(fd, instance->app->bundle, read | LANDLOCK_ACCESS_FS_EXECUTE, TRUE) : 0;
     const char *engine = appd_engine_bundle(instance->app);
     if (!result && engine) result = allow_path(fd, engine, read | LANDLOCK_ACCESS_FS_EXECUTE, TRUE);
     if (!result) result = allow_path(fd, "/var/lib/openwave-accounts", read, TRUE);

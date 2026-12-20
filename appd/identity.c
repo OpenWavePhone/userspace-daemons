@@ -8,7 +8,8 @@ gboolean appd_trusted_app(App *app)
 {
     return (!strcmp(app->id, "com.openwave.settings") && !strcmp(app->argv[0], "/System/Applications/com.openwave.settings/bin/ocean-settings"))
         || (!strcmp(app->id, "com.openwave.files") && !strcmp(app->argv[0], "/System/Applications/com.openwave.files/bin/ocean-files"))
-        || (!strcmp(app->id, "com.openwave.unarchiver") && !strcmp(app->argv[0], "/System/Applications/com.openwave.unarchiver/bin/ocean-unarchiver"));
+        || (!strcmp(app->id, "com.openwave.unarchiver") && !strcmp(app->argv[0], "/System/Applications/com.openwave.unarchiver/bin/ocean-unarchiver"))
+        || (!strcmp(app->id, "com.openwave.phone") && !strcmp(app->argv[0], "/System/Applications/com.openwave.phone/bin/ocean-phone"));
 }
 
 const char *appd_engine_bundle(App *app)

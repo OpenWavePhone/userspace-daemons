@@ -189,7 +189,10 @@ gboolean appd_prepare_namespace(Instance *instance, GError **error)
     const char *runtime[] = {"/usr", "/lib", "/lib64", "/etc", "/proc", "/sys", NULL};
     for (guint i = 0; runtime[i]; ++i) mount_path(args, "--ro-bind-try", runtime[i], runtime[i]);
     mount_path(args, "--ro-bind", "/var/lib/openwave-accounts", "/var/lib/openwave-accounts");
-    mount_path(args, "--ro-bind", instance->app->bundle, instance->app->bundle);
+    if (instance->app->linux_app) {
+        mount_path(args, "--ro-bind-try", "/bin", "/bin");
+        mount_path(args, "--ro-bind-try", "/sbin", "/sbin");
+    } else mount_path(args, "--ro-bind", instance->app->bundle, instance->app->bundle);
     const char *engine = appd_engine_bundle(instance->app);
     if (engine) mount_path(args, "--ro-bind", engine, engine);
     mount_path(args, "--ro-bind", keeper, keeper);

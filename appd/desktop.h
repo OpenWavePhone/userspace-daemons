@@ -42,6 +42,7 @@ typedef struct {
     gboolean accepts_paths;
     gboolean trusted_source;
     gboolean user_source;
+    gboolean generated;
 } DesktopEntry;
 
 typedef struct {

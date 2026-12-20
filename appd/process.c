@@ -460,15 +460,18 @@ static char **environment(Manager *m, App *app, Instance *instance)
         char *temporary = g_build_filename(instance->runtime, "tmp", NULL);
         env = g_environ_setenv(env, "TMPDIR", temporary, TRUE); g_free(temporary);
     }
-    char *plugins = g_strdup_printf("%s/plugins:/usr/plugins", app->bundle);
-    char *qml = g_strdup_printf("%s/qml:/usr/qml:/usr/lib64/qt6/qml", app->bundle);
     char *cache = g_build_filename(instance->data, "Cache", NULL);
-    env = g_environ_setenv(env, "QT_PLUGIN_PATH", plugins, TRUE);
-    env = g_environ_setenv(env, "QML_IMPORT_PATH", qml, TRUE);
-    env = g_environ_setenv(env, "OPENWAVE_BUNDLE_ROOT", app->bundle, TRUE);
+    if (*app->bundle) {
+        char *plugins = g_strdup_printf("%s/plugins:/usr/plugins", app->bundle);
+        char *qml = g_strdup_printf("%s/qml:/usr/qml:/usr/lib64/qt6/qml", app->bundle);
+        env = g_environ_setenv(env, "QT_PLUGIN_PATH", plugins, TRUE);
+        env = g_environ_setenv(env, "QML_IMPORT_PATH", qml, TRUE);
+        env = g_environ_setenv(env, "OPENWAVE_BUNDLE_ROOT", app->bundle, TRUE);
+        g_free(plugins); g_free(qml);
+    }
     if (appd_engine_bundle(app)) env = g_environ_setenv(env, "OPENWAVE_WEB_ENGINE_ROOT", appd_engine_bundle(app), TRUE);
     env = g_environ_setenv(env, "XDG_CACHE_HOME", cache, TRUE);
-    g_free(plugins); g_free(qml); g_free(cache);
+    g_free(cache);
     g_free(config); g_free(state); return env;
 }
 
@@ -680,8 +683,8 @@ void appd_revoke(Manager *m, App *app)
 
 static gboolean launch_refused(App *app, GError **error)
 {
-    if (!app->linux_app) return FALSE;
-    g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED, "Launching traditional Linux applications is not supported without a verified execution policy");
+    if (!app->linux_app || *app->argv[0]) return FALSE;
+    g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "This application's program cannot be started");
     return TRUE;
 }
 

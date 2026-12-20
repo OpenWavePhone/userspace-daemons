@@ -30,15 +30,17 @@ constexpr guint RefreshSeconds = 10;
 constexpr int MaxApps = 512;
 constexpr int MaxIconBytes = 256 * 1024;
 constexpr int MaxEventLine = 16384;
+constexpr int MaxInputText = 4000;
 constexpr gint64 StateHoldUs = 6 * G_USEC_PER_SEC;
 
-enum class Operation { List, Launch, Watch, Close, Remove, Colour };
+enum class Operation { List, Launch, Watch, Close, Remove, Ime };
 
 struct Job {
     Manager *manager = nullptr;
     Operation operation = Operation::List;
     GPid pid = 0;
     int fd = -1;
+    int input = -1;
     guint reader = 0;
     guint timeout = 0;
     QByteArray output;
@@ -57,9 +59,8 @@ struct AndroidState {
     Job *watch = nullptr;
     Job *close = nullptr;
     QStringList closeQueue;
-    Job *colour = nullptr;
-    QString wantedColour;
-    QString appliedColour;
+    Job *ime = nullptr;
+    bool imeShown = false;
     GHashTable *launches = nullptr;
     bool settled = false;
     QByteArray remembered;
@@ -117,7 +118,7 @@ void childSetup(gpointer)
 void finishJob(Job *job);
 void startList(Manager *m);
 void startClose(Manager *m, const QString &package);
-void applyColour(Manager *m);
+void reportInput(Manager *m, bool shown, bool numeric, bool secret);
 void watchEvent(Job *job, const QByteArray &line);
 
 gboolean readOutput(gint fd, GIOCondition, gpointer data)
@@ -125,7 +126,7 @@ gboolean readOutput(gint fd, GIOCondition, gpointer data)
     Job *job = static_cast<Job *>(data);
     char buffer[16384];
     const ssize_t count = read(fd, buffer, sizeof(buffer));
-    if (count > 0 && job->operation == Operation::Watch) {
+    if (count > 0 && (job->operation == Operation::Watch || job->operation == Operation::Ime)) {
         job->output.append(buffer, count);
         qsizetype end;
         while ((end = job->output.indexOf('\n')) >= 0) {
@@ -170,17 +171,19 @@ bool spawn(Manager *m, Job *job, const QStringList &arguments)
     argv.append(nullptr);
     char *envp[] = {const_cast<char *>("PATH=/usr/bin:/bin"), const_cast<char *>("LANG=C.UTF-8"), nullptr};
     GError *error = nullptr;
+    int in = -1;
     int out = -1;
     if (!g_spawn_async_with_pipes("/", argv.data(), envp, GSpawnFlags(G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_STDERR_TO_DEV_NULL),
-            childSetup, nullptr, &job->pid, nullptr, &out, nullptr, &error)) {
+            childSetup, nullptr, &job->pid, job->operation == Operation::Ime ? &in : nullptr, &out, nullptr, &error)) {
         g_warning("appd: cannot run Android helper: %s", error ? error->message : "unknown error");
         g_clear_error(&error);
         return false;
     }
-    job->manager = m; job->fd = out;
+    job->manager = m; job->fd = out; job->input = in;
+    if (in >= 0) g_unix_set_fd_nonblocking(in, TRUE, nullptr);
     g_unix_set_fd_nonblocking(out, TRUE, nullptr);
     job->reader = g_unix_fd_add(out, GIOCondition(G_IO_IN | G_IO_HUP | G_IO_ERR), readOutput, job);
-    if (job->operation != Operation::Watch)
+    if (job->operation != Operation::Watch && job->operation != Operation::Ime)
         job->timeout = g_timeout_add(job->operation == Operation::Remove ? RemoveTimeoutMs : HelperTimeoutMs, jobTimeout, job);
     return true;
 }
@@ -317,6 +320,7 @@ void applyCatalogue(Manager *m, const QByteArray &received, bool remembered = fa
     m->android_apps = fresh;
     appd_desktop_attach_android(m);
     appd_desktop_sync_android(m);
+    appd_desktop_sync_user(m);
     if (!remembered && !appd_android_cache_save(APPD_ANDROID_ROOT, reinterpret_cast<const guchar *>(output.constData()), gsize(output.size())))
         g_warning("appd: could not remember the Android catalogue");
     g_message("appd: Android catalogue %s, %u applications", remembered ? "restored from memory" : "updated", g_hash_table_size(fresh));
@@ -330,7 +334,6 @@ void setSession(Manager *m, const QString &session)
     m->android->session = session;
     if (!available(m->android)) {
         m->android->settled = false;
-        m->android->appliedColour.clear();
     }
     g_message("appd: Android session %s", session.toUtf8().constData());
     if (before != available(m->android) && g_hash_table_size(m->android_apps))
@@ -352,14 +355,11 @@ void finishJob(Job *job)
         g_message("appd: Android close %s result=%s", job->appId.isEmpty() ? "all" : job->appId.toUtf8().constData(),
                   success ? "requested" : "failed");
         if (!m->android->closeQueue.isEmpty()) startClose(m, m->android->closeQueue.takeFirst());
-    } else if (job->operation == Operation::Colour) {
-        m->android->colour = nullptr;
-        if (success) {
-            m->android->appliedColour = job->appId;
-            applyColour(m);
-        } else {
-            g_message("appd: Android keyboard colour was not applied (status %d)", job->status);
-        }
+    } else if (job->operation == Operation::Ime) {
+        reportInput(m, false, false, false);
+        m->android->ime = nullptr;
+        if (job->input >= 0) close(job->input);
+        g_message("appd: Android keyboard channel stopped (status %d)", job->status);
     } else if (job->operation == Operation::List) {
         m->android->list = nullptr;
         if (success) applyCatalogue(m, job->output, false, job->settled);
@@ -474,19 +474,20 @@ void startClose(Manager *m, const QString &package)
     m->android->close = job;
 }
 
-void applyColour(Manager *m)
+void reportInput(Manager *m, bool shown, bool numeric, bool secret)
 {
-    AndroidState *state = m->android;
-    if (m->quitting || state->colour || state->wantedColour.isEmpty() || state->wantedColour == state->appliedColour
-        || state->session != QLatin1String("RUNNING")) return;
+    if (!shown && !m->android->imeShown) return;
+    m->android->imeShown = shown;
+    appd_emit(m, "AndroidInputChanged", g_variant_new("(bbb)", shown, numeric, secret));
+}
+
+void startIme(Manager *m)
+{
+    if (m->android->ime || m->quitting) return;
     Job *job = new Job;
-    job->operation = Operation::Colour;
-    job->appId = state->wantedColour;
-    if (!spawn(m, job, QStringList{QStringLiteral("keyboard")} + state->wantedColour.split(QLatin1Char(',')))) {
-        delete job;
-        return;
-    }
-    state->colour = job;
+    job->operation = Operation::Ime;
+    if (!spawn(m, job, {QStringLiteral("ime")})) { delete job; return; }
+    m->android->ime = job;
 }
 
 struct CloseRequest { QString package; };
@@ -552,10 +553,12 @@ void watchEvent(Job *job, const QByteArray &line)
     const QString event = document.object().value(QStringLiteral("event")).toString();
     if (event == QLatin1String("registered")) {
         g_message("appd: Android user monitor registered");
-        job->manager->android->appliedColour.clear();
-        applyColour(job->manager);
-    } else if (event == QLatin1String("unlocked")) {
-        applyColour(job->manager);
+    } else if (event == QLatin1String("ime")) {
+        reportInput(job->manager, document.object().value(QStringLiteral("shown")).toBool(),
+                    document.object().value(QStringLiteral("numeric")).toBool(),
+                    document.object().value(QStringLiteral("secret")).toBool());
+    } else if (event == QLatin1String("back_home")) {
+        appd_emit(job->manager, "AndroidBackHome", nullptr);
     } else if (event == QLatin1String("error")) {
         const QString message = document.object().value(QStringLiteral("message")).toString().left(300);
         QString printable; for (const QChar ch : message) if (ch.isPrint()) printable.append(ch);
@@ -644,6 +647,7 @@ void refreshAfterSession(Manager *m, const QString &state, gpointer)
 {
     if (state == QLatin1String("RUNNING")) {
         startWatch(m);
+        startIme(m);
         if (!m->android->list) startList(m);
     }
 }
@@ -741,11 +745,38 @@ extern "C" void appd_android_start(Manager *m)
     g_timeout_add_seconds(RefreshSeconds, refreshTimer, m);
 }
 
-extern "C" void appd_android_keyboard_colour(Manager *m, guint hue, guint saturation)
+extern "C" gboolean appd_android_input(Manager *m, const char *action, const char *value)
 {
-    if (!m->android) return;
-    m->android->wantedColour = QStringLiteral("%1,%2").arg(hue).arg(saturation);
-    applyColour(m);
+    if (!m->android || !m->android->ime || m->android->ime->input < 0) return FALSE;
+    const QByteArray name(action);
+    const QString text = QString::fromUtf8(value);
+    if (text.size() > MaxInputText) return FALSE;
+    QJsonObject message{{QStringLiteral("cmd"), QString::fromLatin1(name)}};
+    bool ok = true;
+    if (name == "commit" || name == "preedit") {
+        message.insert(QStringLiteral("text"), text);
+    } else if (name == "delete") {
+        const QStringList parts = text.split(u',');
+        bool first = false, second = false;
+        const uint before = parts.value(0).toUInt(&first), after = parts.value(1).toUInt(&second);
+        ok = parts.size() == 2 && first && second && before <= uint(MaxInputText) && after <= uint(MaxInputText);
+        message.insert(QStringLiteral("before"), int(before));
+        message.insert(QStringLiteral("after"), int(after));
+    } else if (name == "key") {
+        message.insert(QStringLiteral("key"), text);
+    } else if (name == "cover") {
+        const uint permille = text.toUInt(&ok);
+        ok = ok && permille > 0 && permille < 1000;
+        message.insert(QStringLiteral("permille"), int(permille));
+    } else {
+        ok = name == "hide";
+    }
+    if (!ok) return FALSE;
+    const QByteArray line = QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n';
+    const ssize_t written = write(m->android->ime->input, line.constData(), size_t(line.size()));
+    if (written == line.size()) return TRUE;
+    if (written > 0 && m->android->ime->pid > 0 && !m->android->ime->exited) kill(m->android->ime->pid, SIGKILL);
+    return FALSE;
 }
 
 extern "C" App *appd_lookup(Manager *m, const char *id)
@@ -980,7 +1011,7 @@ extern "C" gboolean appd_android_child_exited(Manager *m, GPid pid, int status)
     if (m->android->list && m->android->list->pid == pid) job = m->android->list;
     if (!job && m->android->watch && m->android->watch->pid == pid) job = m->android->watch;
     if (!job && m->android->close && m->android->close->pid == pid) job = m->android->close;
-    if (!job && m->android->colour && m->android->colour->pid == pid) job = m->android->colour;
+    if (!job && m->android->ime && m->android->ime->pid == pid) job = m->android->ime;
     GHashTableIter iterator; gpointer value;
     g_hash_table_iter_init(&iterator, m->android->launches);
     while (!job && g_hash_table_iter_next(&iterator, nullptr, &value))

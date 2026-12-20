@@ -5,7 +5,7 @@ WARNINGS := $(CHECKED)
 SECURITY := $(ROOT)/userspace/security/selinux
 LOGGER := $(DAEMONS_BUILD)/logger/libopenwave-logger.a
 CPPFLAGS_$(NAME) = -I$(SECURITY) -I$(DAEMONS_DIR)/logger/include $(GLIB_CFLAGS) $(call QT_CFLAGS,Core Gui) -fPIC
-SOURCES := main.c registry.c process.c dbus.c identity.c isolation.c storage.c user-folders.c namespace.c manifest.cpp services.cpp seccomp.c webapps.cpp uninstall.cpp uninstall-storage.c android.cpp android-cache.c deploy.cpp defaults.c file-types.cpp app-details.cpp file-delivery.c desktop.c mimeapps.c desktop-registry.c preferences.c android-support.c trace.c trash.c app-storage.c
+SOURCES := main.c registry.c process.c dbus.c identity.c isolation.c storage.c user-folders.c namespace.c manifest.cpp services.cpp seccomp.c webapps.cpp uninstall.cpp uninstall-storage.c android.cpp android-cache.c deploy.cpp defaults.c file-types.cpp app-details.cpp file-delivery.c desktop.c mimeapps.c desktop-registry.c preferences.c android-support.c trace.c trash.c app-storage.c user-entries.c
 PROGRAMS := $(OUT)/appd $(OUT)/openwave-namespace-keeper $(OUT)/openwave-launch
 
 all: $(PROGRAMS)

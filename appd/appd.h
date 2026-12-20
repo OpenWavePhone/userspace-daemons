@@ -177,6 +177,7 @@ void appd_app_free(gpointer app);
 void appd_desktop_scan(Manager *m, GHashTable *candidates);
 void appd_desktop_attach_android(Manager *m);
 void appd_desktop_sync_android(Manager *m);
+void appd_desktop_sync_user(Manager *m);
 App *appd_app_for_desktop_id(Manager *m, const char *desktop_id);
 char **appd_mime_parents(const char *type);
 GVariant *appd_default_categories(Manager *m);
@@ -226,7 +227,7 @@ int appd_install_seccomp(void);
 
 #define APPD_ANDROID_PREFIX "org.openwave.android."
 void appd_android_start(Manager *manager);
-void appd_android_keyboard_colour(Manager *manager, guint hue, guint saturation);
+gboolean appd_android_input(Manager *manager, const char *action, const char *value);
 App *appd_lookup(Manager *manager, const char *id);
 GVariant *appd_android_info(Manager *manager, App *app);
 gboolean appd_android_launch(Manager *manager, App *app, GError **error);

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(OpenWaveRegistryContract LANGUAGES C CXX)
 get_filename_component(ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../../.." ABSOLUTE)
-find_package(Qt6 REQUIRED COMPONENTS Core Network)
+find_package(Qt6 REQUIRED COMPONENTS Core Network WaylandCompositor)
 add_executable(registry-contract contract.cpp ../../registry.c ../../identity.c)
 target_compile_options(registry-contract PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(registry-contract PRIVATE -Wl,--gc-sections)
@@ -19,5 +19,9 @@ set(CMAKE_AUTOMOC ON)
 add_executable(ocean-startup-contract ocean.cpp
     "${ROOT}/OceanLauncher/OceanLauncher/AppController.cpp"
     "${ROOT}/OceanLauncher/OceanLauncher/AppController.h"
+    "${ROOT}/OceanLauncher/OceanLauncher/DesktopEntries.cpp"
     "${CMAKE_SYSROOT}/usr/include/OpenWave/ApplicationsClient.h")
-target_link_libraries(ocean-startup-contract PRIVATE Qt6::Core Qt6::Network)
+target_include_directories(ocean-startup-contract PRIVATE
+    "${CMAKE_SYSROOT}/usr/include/glib-2.0" "${CMAKE_SYSROOT}/usr/lib64/glib-2.0/include")
+target_compile_definitions(ocean-startup-contract PRIVATE OCEAN_LAUNCH_PROGRAM="/bin/true")
+target_link_libraries(ocean-startup-contract PRIVATE Qt6::Core Qt6::Network Qt6::WaylandCompositor wayland-server gio-2.0 gobject-2.0 glib-2.0)

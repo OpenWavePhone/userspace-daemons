@@ -87,6 +87,11 @@ void appd_app_free(gpointer data)
 
 gboolean appd_validate_bundle(App *app, GError **error)
 {
+    if (app->linux_app) {
+        if (*app->argv[0] && g_file_test(app->argv[0], G_FILE_TEST_IS_EXECUTABLE)) return TRUE;
+        g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "This application's program cannot be started");
+        return FALSE;
+    }
     App *fresh = appd_read_bundle(app->bundle);
     gboolean valid = fresh && !g_strcmp0(fresh->digest, app->digest)
         && !g_strcmp0(fresh->argv[0], app->argv[0]);
@@ -132,6 +137,7 @@ void appd_registry_scan(Manager *m)
         }
     g_hash_table_unref(found); g_hash_table_unref(candidates);
     appd_desktop_attach_android(m);
+    appd_desktop_sync_user(m);
     appd_defaults_refresh(m);
     if (changed) appd_emit(m, "RegistryChanged", NULL);
 }
@@ -177,7 +183,7 @@ void appd_info_desktop(GVariantBuilder *info, App *a)
     g_variant_builder_add(info, "{sv}", "uriSchemes", g_variant_new_strv((const char *const *)(a->schemes ? a->schemes : none), -1));
     g_variant_builder_add(info, "{sv}", "kind", g_variant_new_string(appd_app_kind(a)));
     g_variant_builder_add(info, "{sv}", "visible", g_variant_new_boolean(a->visible && !a->removing));
-    g_variant_builder_add(info, "{sv}", "launchUnavailable", g_variant_new_string(a->linux_app ? "Launching traditional Linux applications is not supported because OpenWave has no verified execution policy for them" : ""));
+    g_variant_builder_add(info, "{sv}", "launchUnavailable", g_variant_new_string(a->linux_app && !*a->argv[0] ? "This application's program cannot be started" : ""));
 }
 
 GVariant *appd_info(Manager *m, App *a, Instance *instance)
@@ -186,7 +192,7 @@ GVariant *appd_info(Manager *m, App *a, Instance *instance)
     if (!instance) instance = appd_instance(m, a);
     GVariantBuilder info;
     g_variant_builder_init(&info, G_VARIANT_TYPE("a{sv}"));
-    g_variant_builder_add(&info, "{sv}", "launchable", g_variant_new_boolean(!a->removing && !a->linux_app && strcmp(a->id, "com.openwave.shell") != 0));
+    g_variant_builder_add(&info, "{sv}", "launchable", g_variant_new_boolean(!a->removing && (!a->linux_app || *a->argv[0]) && strcmp(a->id, "com.openwave.shell") != 0));
     g_variant_builder_add(&info, "{sv}", "appId", g_variant_new_string(a->id));
     g_variant_builder_add(&info, "{sv}", "manifestDigest", g_variant_new_string(a->digest));
     g_variant_builder_add(&info, "{sv}", "declaredPermissions", g_variant_new_strv((const char *const *)a->permissions, -1));
