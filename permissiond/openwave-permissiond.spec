@@ -29,6 +29,7 @@ cp -a %{_ow_stage}/. %{buildroot}/
 %attr(0644,root,root) %{_ow_presetdir}/50-com.openwave.permissiond.preset
 %attr(0644,root,root) %{_ow_tmpfilesdir}/com.openwave.permissiond.conf
 %attr(0644,root,root) /usr/share/dbus-1/system.d/org.openwave.Permissions.conf
+%attr(0644,root,root) /etc/openwave/permissions.d/overlay.display.json
 
 %post
 %ow_service_post com.openwave.permissiond.service

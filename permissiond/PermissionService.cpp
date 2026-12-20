@@ -97,6 +97,7 @@ bool PermissionService::bindApplicationRegistry(GError **error)
     if (!session) return false;
     guint user; const char *sessionId; g_variant_get(session, "(u&s)", &user, &sessionId);
     m_sessionUser = user;
+    m_sessionId = QString::fromUtf8(sessionId);
     m_store = PolicyStore(m_policyRoot + '/' + QString::number(user)); g_variant_unref(session);
     QString failure;
     if (!m_store.load(&failure)) { g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, utf8(failure).constData()); return false; }
@@ -178,6 +179,13 @@ void PermissionService::method(const char *sender, const char *method, GVariant 
         const auto state = id.trusted && PolicyStore::permissions().contains(QString::fromUtf8(permission)) ? QStringLiteral("granted")
             : m_store.get(id.user, id.app, QString::fromUtf8(permission), id.session, id.instance).state;
         g_dbus_method_invocation_return_value(call, g_variant_new("(ss)", correlation, utf8(state).constData())); return;
+    }
+    if (!strcmp(method, "QueryApplication")) {
+        const char *app, *permission; g_variant_get(args, "(&s&s)", &app, &permission);
+        const QString name = QString::fromUtf8(permission);
+        if (!extensionQuerier(sender, name)) { fail(call, "Only a supervised service for this permission may ask"); return; }
+        const QString state = applicationState(QString::fromUtf8(app), name);
+        g_dbus_method_invocation_return_value(call, g_variant_new("(s)", utf8(state).constData())); return;
     }
     if (!strcmp(method, "AuthorizeFileChooser")) {
         if (!broker(sender)) { fail(call, "Only the supervised file broker may authorize file access"); return; }
@@ -265,6 +273,19 @@ void PermissionService::method(const char *sender, const char *method, GVariant 
         g_dbus_method_invocation_return_value(call, g_variant_new("(s)", utf8(state).constData())); return;
     }
     fail(call, "Unsupported permission operation");
+}
+
+QString PermissionService::applicationState(const QString &app, const QString &permission) const
+{
+    const auto installed = m_lifecycle->applications().value(app);
+    if (installed.id.isEmpty() || !installed.permissions.contains(permission)) return QStringLiteral("restricted");
+    if (installed.trusted) return QStringLiteral("granted");
+    QString state = m_store.get(m_sessionUser, app, permission, m_sessionId, {}).state;
+    const auto instances = m_lifecycle->instances();
+    for (auto it = instances.cbegin(); it != instances.cend() && state != "granted"; ++it) {
+        if (it.value() == app) state = m_store.get(m_sessionUser, app, permission, m_sessionId, it.key()).state;
+    }
+    return state;
 }
 
 void PermissionService::respond(Waiter &waiter, const QString &state)

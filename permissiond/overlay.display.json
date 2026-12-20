@@ -1,0 +1,10 @@
+{
+  "id": "overlay.display",
+  "label": "Show floating panels",
+  "description": "Show a small panel on top of other apps. You can move or close it at any time.",
+  "supported": true,
+  "permanent": true,
+  "queriers": [
+    { "service": "org.openwave.Shell", "pidfile": "/run/openwave/ocean.pid", "scope": "user" }
+  ]
+}

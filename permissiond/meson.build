@@ -22,6 +22,7 @@ permissiond = executable('permissiond',
     install_dir: servicedir / 'bin')
 
 install_data('com.openwave.permissiond.service', install_dir: unitdir)
+install_data('overlay.display.json', install_dir: get_option('sysconfdir') / 'openwave/permissions.d')
 install_data('com.openwave.permissiond.preset',
              install_dir: get_option('presetdir'),
              rename: '50-com.openwave.permissiond.preset')

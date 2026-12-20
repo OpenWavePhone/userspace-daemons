@@ -28,6 +28,7 @@ private:
     bool broker(const char *sender);
     bool supervised(const char *sender, const char *name, const char *pidfile, bool session);
     bool extensionQuerier(const char *sender, const QString &permission);
+    QString applicationState(const QString &app, const QString &permission) const;
     void method(const char *sender, const char *method, GVariant *, GDBusMethodInvocation *);
     void request(const QString &sender, const PermissionIdentity &, const QString &permission, bool brokered, GDBusMethodInvocation *, bool launch = false);
     void respond(Waiter &, const QString &state);
@@ -45,7 +46,7 @@ private:
     std::unique_ptr<LifecycleBridge> m_lifecycle;
     QString m_policyRoot;
     GDBusConnection *m_bus = nullptr, *m_promptBus = nullptr;
-    QString m_appOwner;
+    QString m_appOwner, m_sessionId;
     guint m_sessionUser = 0;
     guint m_registration = 0, m_owner = 0, m_subscription = 0, m_timer = 0;
     std::vector<std::shared_ptr<Pending>> m_pending;

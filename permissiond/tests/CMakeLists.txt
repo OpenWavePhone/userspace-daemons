@@ -6,6 +6,8 @@ find_package(Qt6 REQUIRED COMPONENTS Core Test Network Quick)
 find_package(OpenWaveSDK REQUIRED COMPONENTS ApplicationServices)
 add_executable(permission-policy-tests policy.cpp ../PolicyStore.cpp ../PermissionRegistry.cpp ../PermissionExtensions.cpp)
 target_link_libraries(permission-policy-tests PRIVATE Qt6::Core Qt6::Test)
+target_compile_definitions(permission-policy-tests PRIVATE
+    OPENWAVE_SHIPPED_EXTENSION="${CMAKE_CURRENT_SOURCE_DIR}/../overlay.display.json")
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(PipeWire REQUIRED IMPORTED_TARGET libpipewire-0.3)
 add_executable(permission-runtime-tests runtime.cpp audio.c)

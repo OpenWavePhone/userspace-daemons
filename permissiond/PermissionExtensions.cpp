@@ -20,7 +20,7 @@ static bool trusted(const QByteArray &path, uid_t owner, mode_t type)
 
 QList<PermissionExtension> PermissionExtensions::load(const QString &directory, uid_t owner, QStringList *problems)
 {
-    static const QRegularExpression service(QRegularExpression::anchoredPattern("[a-z0-9][a-z0-9.-]{0,63}"));
+    static const QRegularExpression service(QRegularExpression::anchoredPattern("[a-z0-9][A-Za-z0-9.-]{0,63}"));
     static const QRegularExpression pidfile(QRegularExpression::anchoredPattern("/run/openwave/[a-z0-9][a-z0-9.-]{0,63}\\.pid"));
     QList<PermissionExtension> result;
     auto reject = [&](const QString &name, const QString &why) { if (problems) problems->append(name + ": " + why); };

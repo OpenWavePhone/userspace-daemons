@@ -11,6 +11,22 @@
 class PolicyTests : public QObject {
     Q_OBJECT
 private slots:
+    void shippedOverlayPermissionLoads() {
+        QFile source(QStringLiteral(OPENWAVE_SHIPPED_EXTENSION));
+        QVERIFY(source.open(QIODevice::ReadOnly));
+        QTemporaryDir directory;
+        writeExtension(directory.path(), "overlay.display.json", source.readAll());
+        QStringList problems;
+        const auto loaded = PermissionExtensions::load(directory.path(), getuid(), &problems);
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+        QCOMPARE(loaded.size(), 1);
+        QCOMPARE(loaded[0].definition.id, "overlay.display");
+        QVERIFY(loaded[0].supported);
+        QVERIFY(loaded[0].definition.permanent);
+        QCOMPARE(loaded[0].queriers[0].service, "org.openwave.Shell");
+        QCOMPARE(loaded[0].queriers[0].pidfile, "/run/openwave/ocean.pid");
+        QVERIFY(loaded[0].queriers[0].session);
+    }
     void registryWithoutProvidersNeverAuthorizesHardware() {
         PermissionRegistry registry;
         QCOMPARE(registry.definition("camera").label, "Camera");
