@@ -37,7 +37,7 @@ def main():
          ':'.join(str(SYSROOT / x) for x in ('usr/lib64', 'usr/lib', 'lib64')),
          TESTS / 'permission-policy-tests'], 'policy-tests.log')
     try:
-        run(['cmake', '-S', ROOT / 'userspace', '-B', BUILD, '-DOPENWAVE_PERMISSION_TESTS=ON'], 'configure-shell-test.log')
+        run(['cmake', '-S', ROOT / 'userspace', '-B', BUILD], 'configure-shell-test.log')
         run(['cmake', '--build', BUILD, '--target', 'appOceanLauncher', '--parallel', '3'], 'build-shell-test.log')
         shutil.copy2(BUILD / 'OceanLauncher/ocean-launcher', OUT / 'qa-shell')
     finally:
