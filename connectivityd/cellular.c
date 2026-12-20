@@ -1,4 +1,5 @@
 #include "cellular.h"
+#include "ofono.h"
 
 #define MODEM_MANAGER "org.freedesktop.ModemManager1"
 #define MODEM_MANAGER_PATH "/org/freedesktop/ModemManager1"
@@ -13,21 +14,15 @@
 #define POWER_LOW 2
 
 typedef struct {
-    gboolean modem;
-    gboolean sim;
-    guint32 strength;
-    char *carrier;
-    char *number;
-} Reading;
-
-typedef struct {
     Service *service;
     char *path;
 } RadioRequest;
 
 struct Cellular {
-    Reading shown;
-    Reading next;
+    CellularReading shown;
+    CellularReading managed;
+    CellularReading telephony;
+    CellularReading next;
     GCancellable *cancel;
     GHashTable *asked;
     gboolean enabled;
@@ -37,26 +32,47 @@ struct Cellular {
 
 static void refresh(Service *service);
 
-static void clear_reading(Reading *reading)
+void clear_cellular_reading(CellularReading *reading)
 {
     g_free(reading->carrier);
     g_free(reading->number);
-    *reading = (Reading){0};
+    *reading = (CellularReading){0};
+}
+
+static void take_reading(CellularReading *into, CellularReading *from)
+{
+    clear_cellular_reading(into);
+    *into = *from;
+    *from = (CellularReading){0};
+}
+
+static void show(Service *service)
+{
+    struct Cellular *cellular = service->cellular;
+    CellularReading *shown = &cellular->shown;
+    const CellularReading *chosen = cellular->managed.modem ? &cellular->managed
+                                                            : &cellular->telephony;
+    if (shown->modem == chosen->modem && shown->sim == chosen->sim
+            && shown->strength == chosen->strength && !g_strcmp0(shown->carrier, chosen->carrier)
+            && !g_strcmp0(shown->number, chosen->number))
+        return;
+    CellularReading copy = *chosen;
+    copy.carrier = g_strdup(chosen->carrier);
+    copy.number = g_strdup(chosen->number);
+    take_reading(shown, &copy);
+    emit_state(service);
 }
 
 static void publish(Service *service)
 {
-    struct Cellular *cellular = service->cellular;
-    Reading *shown = &cellular->shown;
-    Reading *next = &cellular->next;
-    gboolean changed = shown->modem != next->modem || shown->sim != next->sim
-        || shown->strength != next->strength || g_strcmp0(shown->carrier, next->carrier)
-        || g_strcmp0(shown->number, next->number);
-    clear_reading(shown);
-    *shown = *next;
-    *next = (Reading){0};
-    if (changed)
-        emit_state(service);
+    take_reading(&service->cellular->managed, &service->cellular->next);
+    show(service);
+}
+
+void report_telephony(Service *service, CellularReading *reading)
+{
+    take_reading(&service->cellular->telephony, reading);
+    show(service);
 }
 
 static void finish(Service *service)
@@ -67,7 +83,7 @@ static void finish(Service *service)
         refresh(service);
 }
 
-static char *read_modem(GVariant *interfaces, Reading *reading)
+static char *read_modem(GVariant *interfaces, CellularReading *reading)
 {
     GVariant *modem = g_variant_lookup_value(interfaces, MODEM_INTERFACE, G_VARIANT_TYPE("a{sv}"));
     char *unnamed_sim = NULL;
@@ -104,7 +120,7 @@ static char *read_modem(GVariant *interfaces, Reading *reading)
     return unnamed_sim;
 }
 
-static char *read_first_modem(GVariant *reply, Reading *reading)
+static char *read_first_modem(GVariant *reply, CellularReading *reading)
 {
     GVariant *objects = g_variant_get_child_value(reply, 0);
     GVariantIter iter;
@@ -251,7 +267,7 @@ static void objects_read(GObject *source, GAsyncResult *result, gpointer data)
     g_clear_error(&error);
     Service *service = data;
     struct Cellular *cellular = service->cellular;
-    clear_reading(&cellular->next);
+    clear_cellular_reading(&cellular->next);
     char *unnamed_sim = NULL;
     if (reply) {
         unnamed_sim = read_first_modem(reply, &cellular->next);
@@ -305,7 +321,7 @@ static void modem_manager_vanished(GDBusConnection *bus, const char *name, gpoin
     cellular->refreshing = FALSE;
     cellular->stale = FALSE;
     g_hash_table_remove_all(cellular->asked);
-    clear_reading(&cellular->next);
+    clear_cellular_reading(&cellular->next);
     publish(service);
 }
 
@@ -336,6 +352,7 @@ void watch_cellular(Service *service)
     g_dbus_connection_signal_subscribe(service->bus, MODEM_MANAGER,
         "org.freedesktop.DBus.ObjectManager", NULL, MODEM_MANAGER_PATH, NULL,
         G_DBUS_SIGNAL_FLAGS_NONE, modem_manager_changed, service, NULL);
+    watch_ofono(service);
 }
 
 void set_cellular_enabled(Service *service, gboolean enabled)
@@ -344,11 +361,12 @@ void set_cellular_enabled(Service *service, gboolean enabled)
     cellular->enabled = enabled;
     g_hash_table_remove_all(cellular->asked);
     refresh(service);
+    set_ofono_enabled(service, enabled);
 }
 
 void add_cellular_state(Service *service, GVariantBuilder *state)
 {
-    const Reading *shown = service->cellular ? &service->cellular->shown : NULL;
+    const CellularReading *shown = service->cellular ? &service->cellular->shown : NULL;
     g_variant_builder_add(state, "{sv}", "cellularModemAvailable",
                           g_variant_new_boolean(shown && shown->modem));
     g_variant_builder_add(state, "{sv}", "cellularSimPresent",

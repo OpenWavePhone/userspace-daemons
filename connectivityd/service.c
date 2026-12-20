@@ -1,5 +1,6 @@
 #include "service.h"
 #include "wifi.h"
+#include "ethernet.h"
 #include "bluetooth.h"
 #include "cellular.h"
 
@@ -127,6 +128,7 @@ GVariant *get_state(Service *service)
     g_variant_builder_add(&state, "{sv}", "bluetoothEnabled", g_variant_new_boolean(bt_powered));
     g_variant_builder_add(&state, "{sv}", "bluetoothDiscovering", g_variant_new_boolean(bt_discovering));
     add_ip_state(&state, active_device);
+    add_ethernet_state(service, &state);
     add_cellular_state(service, &state);
     g_free(adapter);
     g_free(active_ssid);

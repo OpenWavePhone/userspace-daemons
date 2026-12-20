@@ -47,6 +47,8 @@ MODEM_POLICY = '''<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Conf
   <policy user="root">
     <allow own="org.freedesktop.ModemManager1"/>
     <allow send_destination="org.freedesktop.ModemManager1"/>
+    <allow own="org.ofono"/>
+    <allow send_destination="org.ofono"/>
   </policy>
 </busconfig>
 '''
@@ -103,6 +105,7 @@ class Cellular(unittest.TestCase):
                          self.root / 'usr/share/dbus-1/interfaces')
         shutil.copy2(BUILD / 'connectivityd', self.root / 'testbin')
         shutil.copy2(SOURCE / 'tests/fake_modem_manager.py', self.root / 'testbin')
+        shutil.copy2(SOURCE / 'tests/fake_ofono.py', self.root / 'testbin')
         self.spawn(['/usr/bin/dbus-daemon', '--config-file=/etc/bus.conf', '--nofork'])
         self.wait(lambda: (self.root / 'run/dbus/system_bus_socket').exists(), 'the bus')
         self.spawn(['/testbin/connectivityd'])
@@ -176,8 +179,8 @@ class Cellular(unittest.TestCase):
         self.wait(lambda: all(self.has(*item) for item in wanted)
                   and self.call('GetCellularNumber') == f'ok {number}'.strip(), f'{wanted} {number}')
 
-    def modem(self, **initial):
-        process = self.spawn(['/usr/bin/python3', '/testbin/fake_modem_manager.py', json.dumps(initial)],
+    def modem(self, script='fake_modem_manager.py', **initial):
+        process = self.spawn(['/usr/bin/python3', f'/testbin/{script}', json.dumps(initial)],
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.assertEqual(self.line(process), 'ready')
         return process
@@ -202,6 +205,61 @@ class Cellular(unittest.TestCase):
 
     def test_without_modem_manager(self):
         self.expect(False, False, 0, '', '')
+
+    def ofono(self, **initial):
+        return self.modem('fake_ofono.py', **initial)
+
+    def test_follows_an_ofono_modem(self):
+        modem = self.ofono()
+        self.expect(True, True, 80, 'Binder Network', '+15550000000')
+        self.change(modem, signal=25)
+        self.expect(True, True, 25, 'Binder Network', '+15550000000')
+        self.change(modem, carrier='', numbers=['', '  +16660000000 '])
+        self.expect(True, True, 25, 'Binder SIM', '+16660000000')
+        self.change(modem, status='searching', carrier='Binder Network')
+        self.expect(True, True, 0, 'Binder SIM', '+16660000000')
+        self.change(modem, status='roaming')
+        self.expect(True, True, 25, 'Binder Network', '+16660000000')
+        self.change(modem, sim=False)
+        self.expect(True, False, 25, '', '')
+        self.change(modem, present=False)
+        self.expect(False, False, 0, '', '')
+        self.change(modem, present=True, sim=True)
+        self.expect(True, True, 25, 'Binder Network', '+16660000000')
+        modem.kill()
+        modem.wait()
+        self.expect(False, False, 0, '', '')
+
+    def test_brings_an_ofono_modem_online(self):
+        modem = self.ofono(powered=False, online=False)
+        self.expect(True, True, 80, 'Binder Network', '+15550000000')
+        self.expect_calls(modem, ['powered on', 'online on'])
+
+    def test_flight_mode_takes_an_ofono_modem_offline(self):
+        modem = self.ofono()
+        self.expect(True, True, 80, 'Binder Network', '+15550000000')
+        self.expect_calls(modem, [])
+        self.radio(False)
+        self.expect_calls(modem, ['online off'])
+        self.expect(True, True, 0, 'Binder SIM', '+15550000000')
+        self.radio(True)
+        self.expect_calls(modem, ['online off', 'online on'])
+        self.expect(True, True, 80, 'Binder Network', '+15550000000')
+
+    def test_does_not_hammer_an_ofono_modem_that_refuses(self):
+        modem = self.ofono(online=False, refuse=True)
+        self.expect_calls(modem, ['online on'])
+        self.change(modem, signal=10)
+        self.expect_calls(modem, ['online on'])
+
+    def test_prefers_modem_manager(self):
+        self.ofono()
+        self.expect(True, True, 80, 'Binder Network', '+15550000000')
+        managed = self.modem()
+        self.expect(True, True, 67, 'OpenWave Test', '+10000000000')
+        managed.kill()
+        managed.wait()
+        self.expect(True, True, 80, 'Binder Network', '+15550000000')
 
     def test_follows_the_modem(self):
         modem = self.modem()
