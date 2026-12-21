@@ -10,7 +10,6 @@
 #define APPD_NAME "org.openwave.Applications"
 #define APPD_PATH "/org/openwave/Applications"
 #define APPD_INTERFACE "org.openwave.Applications1"
-#define APPD_DIAGNOSTICS_UID 989
 #ifndef APPD_ANDROID_ROOT
 #define APPD_ANDROID_ROOT "/var/lib/openwave/app-identities/android"
 #endif

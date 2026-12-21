@@ -16,9 +16,6 @@
 #ifndef OPENWAVE_ROOT_SERVICE_UID
 #define OPENWAVE_ROOT_SERVICE_UID 0
 #endif
-#ifndef OPENWAVE_DIAGNOSTICS_UID
-#define OPENWAVE_DIAGNOSTICS_UID 989
-#endif
 #ifndef OPENWAVE_OCEAN_EXECUTABLE
 #define OPENWAVE_OCEAN_EXECUTABLE "/System/Applications/com.openwave.shell/bin/ocean-launcher"
 #endif

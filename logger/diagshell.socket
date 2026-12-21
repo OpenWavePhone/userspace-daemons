@@ -1,0 +1,15 @@
+[Unit]
+Description=OpenWave diagnostic shell socket
+ConditionKernelCommandLine=openwave.diagnostics=1
+
+[Socket]
+ListenStream=/run/openwave/diagshell.sock
+SocketUser=diagnostics
+SocketGroup=diagnostics
+SocketMode=0600
+Accept=yes
+MaxConnections=2
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

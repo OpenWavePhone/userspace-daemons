@@ -10,7 +10,7 @@ The low-level system services of [OpenWave OS](https://github.com/OpenWavePhone/
 | `appd` | `appd`, `openwave-launch`, `openwave-namespace-keeper` | Finds, launches and sandboxes applications |
 | `audiod` | `audiod` | Volume and audio output state |
 | `connectivityd` | `connectivityd` | Wi-Fi, Bluetooth and the device name |
-| `logger` | `loggerd`, `loggerctl`, `diagbridge` | Collects, reads and relays system logs |
+| `logger` | `loggerd`, `loggerctl`, `diagbridge`, `diagshell` | Collects and reads system logs, and gives a sandboxed diagnostic shell |
 | `openwave-portal` | `openwave-portal` | OpenWave's file chooser and screenshot portal |
 | `permissiond` | `permissiond` | Application permissions |
 | `powerd` | `powerd` | Restart and shut down |

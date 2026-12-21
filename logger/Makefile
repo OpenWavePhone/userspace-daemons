@@ -3,14 +3,14 @@ include ../common.mk
 
 WARNINGS := $(STRICT)
 CPPFLAGS_$(NAME) := -I. -Iinclude
-PROGRAMS := $(OUT)/loggerd $(OUT)/loggerctl $(OUT)/diagbridge
+PROGRAMS := $(OUT)/loggerd $(OUT)/loggerctl $(OUT)/diagbridge $(OUT)/diagshell
+SHELL_ROOT := $(DESTDIR)/usr/share/openwave/diagshell
 LOGGER := $(OUT)/libopenwave-logger.a
 RECORD := $(OUT)/libopenwave-logger-record.a
 
 all: $(PROGRAMS) $(LOGGER)
 
 $(OUT)/liblogger.o: CPPFLAGS_$(NAME) += -fPIC
-$(OUT)/diagbridge.o: CPPFLAGS_$(NAME) += -isystem $(SYSROOT)/usr/include/dbus-1.0 -isystem $(SYSROOT)/usr/lib64/dbus-1.0/include
 
 $(LOGGER): $(call objects,liblogger.c)
 	rm -f $@
@@ -26,8 +26,11 @@ $(OUT)/loggerd: $(call objects,loggerd.c) $(RECORD) $(LOGGER)
 $(OUT)/loggerctl: $(call objects,loggerctl.c) $(RECORD)
 	$(CC) $^ -o $@
 
-$(OUT)/diagbridge: $(call objects,diagbridge.c) $(RECORD)
-	$(CC) $^ -o $@ -ldbus-1
+$(OUT)/diagbridge: $(call objects,diagbridge.c)
+	$(CC) $^ -o $@
+
+$(OUT)/diagshell: $(call objects,diagshell.c)
+	$(CC) $^ -o $@
 
 install: all
 	$(PROGRAM) $(OUT)/loggerd $(SERVICES)/loggerd
@@ -41,3 +44,12 @@ install: all
 	$(DATA) diagbridge.service $(SYSTEMD_SYSTEM)/diagbridge.service
 	mkdir -p $(SYSTEMD_SYSTEM)/multi-user.target.wants
 	ln -sfn ../diagbridge.service $(SYSTEMD_SYSTEM)/multi-user.target.wants/diagbridge.service
+	$(DATA) diagshell.socket $(SYSTEMD_SYSTEM)/diagshell.socket
+	$(DATA) diagshell@.service $(SYSTEMD_SYSTEM)/diagshell@.service
+	mkdir -p $(SYSTEMD_SYSTEM)/sockets.target.wants
+	ln -sfn ../diagshell.socket $(SYSTEMD_SYSTEM)/sockets.target.wants/diagshell.socket
+	install -d -m 0755 $(addprefix $(SHELL_ROOT)/,bin dev etc lib64 proc run sys tmp var/log/openwave var/tmp)
+	$(PROGRAM) $(OUT)/diagshell $(SHELL_ROOT)/bin/diagshell
+	$(DATA) diagshell.passwd $(SHELL_ROOT)/etc/passwd
+	touch $(addprefix $(SHELL_ROOT)/lib64/,ld-linux-x86-64.so.2 libc.so.6 libm.so.6)
+	for applet in $$(cat diagshell.applets); do ln -sfn busybox $(SHELL_ROOT)/bin/$$applet; done

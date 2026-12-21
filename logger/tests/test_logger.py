@@ -12,9 +12,6 @@ import unittest
 
 SOURCE = Path(__file__).resolve().parents[1]
 COMPILER = os.environ.get('CC', 'cc')
-SYSROOT = Path(os.environ.get('OPENWAVE_SYSROOT', SOURCE.parents[2] / 'toolchain/sysroot/x86_64-unknown-openwave'))
-DBUS_FLAGS = ['-I', str(SYSROOT / 'usr/include/dbus-1.0'), '-I', str(SYSROOT / 'usr/lib64/dbus-1.0/include'),
-              os.environ.get('OPENWAVE_HOST_LIBDBUS', '/usr/lib/x86_64-linux-gnu/libdbus-1.so.3')]
 FLAGS = ['-std=gnu11', '-O2', '-Wall', '-Wextra', '-Werror', '-I', str(SOURCE / 'include'), '-I', str(SOURCE)]
 
 
@@ -22,12 +19,10 @@ def build(output):
     tools = {
         'loggerd': ['loggerd.c', 'record.c', 'liblogger.c'],
         'loggerctl': ['loggerctl.c', 'record.c', 'query.c'],
-        'diagbridge': ['diagbridge.c', 'record.c', 'query.c'],
         'logger_send': ['tests/logger_send.c', 'liblogger.c'],
     }
     for name, sources in tools.items():
-        extra = DBUS_FLAGS if name == 'diagbridge' else []
-        subprocess.run([COMPILER, *FLAGS, *(str(SOURCE / s) for s in sources), *extra, '-o', str(output / name)], check=True)
+        subprocess.run([COMPILER, *FLAGS, *(str(SOURCE / s) for s in sources), '-o', str(output / name)], check=True)
 
 
 class Logger(unittest.TestCase):

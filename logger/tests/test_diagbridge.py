@@ -1,251 +1,253 @@
 #!/usr/bin/env python3
-import hashlib
-import json
 import os
 from pathlib import Path
 import select
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_logger import Logger, build
+SOURCE = Path(__file__).resolve().parents[1]
+COMPILER = os.environ.get('CC', 'cc')
+BUSYBOX = Path(os.environ.get('OPENWAVE_HOST_BUSYBOX', '/usr/bin/busybox'))
+FLAGS = ['-std=gnu11', '-O2', '-Wall', '-Wextra', '-Werror']
+SANDBOX = r'''
+import os, subprocess, sys
+root = sys.argv[1]
+def mount(*arguments):
+    subprocess.run(['mount', *arguments], check=True)
+mount('-t', 'tmpfs', 'tmpfs', root + '/tmp')
+mount('-t', 'proc', 'proc', root + '/proc')
+for node in ('null', 'zero', 'urandom', 'tty'):
+    mount('--bind', '/dev/' + node, root + '/dev/' + node)
+mount('-t', 'devpts', '-o', 'newinstance,ptmxmode=0666', 'devpts', root + '/dev/pts')
+os.chroot(root)
+os.chdir('/')
+os.execv('/bin/diagshell', ['diagshell'])
+'''
 
 
-class Session:
-    def __init__(self, binary, directory, bus='unix:path=/nonexistent/openwave-test-bus'):
+def read_until(source, buffer, needle, timeout=10):
+    deadline = time.monotonic() + timeout
+    while needle not in buffer:
+        left = deadline - time.monotonic()
+        if left <= 0 or not select.select([source], [], [], left)[0]:
+            raise AssertionError(f'timed out waiting for {needle!r}; got {bytes(buffer[-800:])!r}')
+        data = source.recv(65536) if isinstance(source, socket.socket) else os.read(source, 65536)
+        if not data:
+            raise AssertionError(f'closed while waiting for {needle!r}; got {bytes(buffer[-800:])!r}')
+        buffer += data
+    end = buffer.index(needle) + len(needle)
+    taken = bytes(buffer[:end])
+    del buffer[:end]
+    return taken
+
+
+class Relay(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.build = Path(tempfile.mkdtemp(prefix='diagbridge-bin-'))
+        subprocess.run([COMPILER, *FLAGS, str(SOURCE / 'diagbridge.c'), '-o', str(cls.build / 'diagbridge')], check=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.build, ignore_errors=True)
+
+    def setUp(self):
+        work = Path(tempfile.mkdtemp(prefix='diagbridge-test-'))
+        self.addCleanup(shutil.rmtree, work, ignore_errors=True)
+        self.path = work / 'shell.sock'
+        self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(self.server.close)
+        self.server.bind(str(self.path))
+        self.server.listen(4)
         self.master, self.slave = os.openpty()
-        self.process = subprocess.Popen([str(binary), '--directory', str(directory), '--device', os.ttyname(self.slave),
-                                         '--bus', bus],
-                                        stderr=subprocess.PIPE, text=True)
-        self.buffer = b''
+        self.closed = False
+        self.addCleanup(self.hang_up)
+        self.process = subprocess.Popen([str(self.build / 'diagbridge'), '--device', os.ttyname(self.slave),
+                                         '--socket', str(self.path)], stderr=subprocess.DEVNULL)
+        self.addCleanup(self.process.wait, 5)
+        self.addCleanup(self.process.terminate)
+        self.port = bytearray()
 
-    def read_until(self, needle, timeout=5):
-        needle = needle.encode() if isinstance(needle, str) else needle
-        deadline = time.monotonic() + timeout
-        while needle not in self.buffer:
-            left = deadline - time.monotonic()
-            if left <= 0:
-                raise AssertionError(f'timed out waiting for {needle!r}; got {self.buffer[-600:]!r}')
-            ready, _, _ = select.select([self.master], [], [], left)
-            if ready:
-                self.buffer += os.read(self.master, 65536)
-        before, _, after = self.buffer.partition(needle)
-        self.buffer = after
-        return (before + needle).decode(errors='replace')
+    def hang_up(self):
+        if not self.closed:
+            self.closed = True
+            os.close(self.master)
+            os.close(self.slave)
 
-    def drain(self, quiet=0.3):
-        while True:
-            ready, _, _ = select.select([self.master], [], [], quiet)
-            if not ready:
-                return
-            self.buffer += os.read(self.master, 65536)
+    def shell(self):
+        self.assertTrue(select.select([self.server], [], [], 10)[0], 'no shell was requested')
+        connection = self.server.accept()[0]
+        self.addCleanup(connection.close)
+        return connection
 
-    def send(self, data):
-        os.write(self.master, data.encode() if isinstance(data, str) else data)
+    def received(self, connection, size):
+        data = bytearray()
+        deadline = time.monotonic() + 10
+        while len(data) < size and select.select([connection], [], [], max(0, deadline - time.monotonic()))[0]:
+            chunk = connection.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+        return bytes(data)
 
-    def command(self, line, timeout=5):
-        self.send(line + '\r')
-        return self.read_until('logger> ', timeout)
+    def test_a_connection_asks_for_a_shell_without_any_command(self):
+        shell = self.shell()
+        shell.sendall(b'openwave:/tmp$ ')
+        read_until(self.master, self.port, b'openwave:/tmp$ ')
 
-    def children(self):
-        tasks = Path(f'/proc/{self.process.pid}/task')
-        return ''.join((task / 'children').read_text() for task in tasks.iterdir()).split()
+    def test_bytes_pass_both_ways_without_telnet_negotiation(self):
+        shell = self.shell()
+        os.write(self.master, b'\xff\xfb\x01ls\r\n\xff\xfa\x1f\x00\x50\x00\x18\xff\xf0pwd\r\x00x\x03\t')
+        self.assertEqual(self.received(shell, 10), b'ls\rpwd\rx\x03\t')
+        shell.sendall(b'a\xffb\r\n')
+        read_until(self.master, self.port, b'a\xff\xffb\r\n')
 
-    def close(self):
+    def test_a_new_shell_replaces_one_that_exits(self):
+        first = self.shell()
+        time.sleep(1.2)
+        first.close()
+        second = self.shell()
+        second.sendall(b'fresh$ ')
+        read_until(self.master, self.port, b'fresh$ ')
+
+    def test_a_shell_that_ends_at_once_waits_for_enter(self):
+        self.shell().close()
+        read_until(self.master, self.port, b'press Enter to try again')
+        self.assertFalse(select.select([self.server], [], [], 1)[0], 'the relay restarted the shell by itself')
+        os.write(self.master, b'abc\r\n')
+        shell = self.shell()
+        os.write(self.master, b'id\r')
+        self.assertEqual(self.received(shell, 3), b'id\r')
+
+    def test_disconnecting_closes_the_shell(self):
+        shell = self.shell()
+        self.hang_up()
+        self.assertTrue(select.select([shell], [], [], 10)[0])
+        self.assertEqual(shell.recv(100), b'')
+
+    def test_a_large_paste_and_a_flood_arrive_whole(self):
+        shell = self.shell()
+        pasted = b''.join(b'%06d;' % i for i in range(20000))
+        sent = 0
+        arrived = bytearray()
+        os.set_blocking(self.master, False)
+        deadline = time.monotonic() + 30
+        while len(arrived) < len(pasted) and time.monotonic() < deadline:
+            writable = [self.master] if sent < len(pasted) else []
+            readable, writable, _ = select.select([shell], writable, [], 1)
+            if writable:
+                sent += os.write(self.master, pasted[sent:sent + 1024])
+            if readable:
+                arrived += shell.recv(65536)
+        self.assertEqual(bytes(arrived), pasted)
+        shell.setblocking(False)
+        sent = 0
+        self.port.clear()
+        deadline = time.monotonic() + 30
+        while len(self.port) < len(pasted) and time.monotonic() < deadline:
+            writable = [shell] if sent < len(pasted) else []
+            readable, writable, _ = select.select([self.master], writable, [], 1)
+            if writable:
+                sent += shell.send(pasted[sent:sent + 4096])
+            if readable:
+                self.port += os.read(self.master, 65536)
+        self.assertEqual(bytes(self.port), pasted)
+
+
+@unittest.skipUnless(BUSYBOX.is_file() and b'ld-linux' not in BUSYBOX.read_bytes()[:4096],
+                     'a statically linked busybox is needed')
+class Shell(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.root = Path(tempfile.mkdtemp(prefix='diagshell-root-'))
+        for name in ('bin', 'dev/pts', 'etc', 'proc', 'sys', 'tmp', 'var/log/openwave',
+                     'System/Applications/com.openwave.files', 'Data'):
+            (cls.root / name).mkdir(parents=True)
+        for node in ('null', 'zero', 'urandom', 'tty'):
+            (cls.root / 'dev' / node).touch()
+        (cls.root / 'dev/ptmx').symlink_to('pts/ptmx')
+        shutil.copy2(BUSYBOX, cls.root / 'bin/busybox')
+        subprocess.run([COMPILER, *FLAGS, '-static', str(SOURCE / 'diagshell.c'), '-o', str(cls.root / 'bin/diagshell')],
+                       check=True)
+        for applet in (SOURCE / 'diagshell.applets').read_text().split():
+            (cls.root / 'bin' / applet).symlink_to('busybox')
+        shutil.copy2(SOURCE / 'diagshell.passwd', cls.root / 'etc/passwd')
+        (cls.root / 'var/log/openwave/system.jsonl').write_text('{"code":"logged"}\n')
+        (cls.root / 'System/Applications/com.openwave.files/private').write_text('app-secret\n')
+        (cls.root / 'Data/private').write_text('data-secret\n')
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.root, ignore_errors=True)
+
+    def setUp(self):
+        self.socket, child = socket.socketpair()
+        self.process = subprocess.Popen(
+            ['unshare', '--map-root-user', '--mount', '--pid', '--fork', '--kill-child', sys.executable, '-I', '-c',
+             SANDBOX, str(self.root)], stdin=child, stdout=child, stderr=subprocess.PIPE)
+        child.close()
+        self.addCleanup(self.finish)
+        self.buffer = bytearray()
+        read_until(self.socket, self.buffer, b'openwave:~')
+
+    def finish(self):
+        self.socket.close()
         if self.process.poll() is None:
-            self.process.terminate()
-            self.process.wait(5)
+            self.process.kill()
+        self.process.wait(5)
         self.process.stderr.close()
-        os.close(self.master)
-        os.close(self.slave)
 
+    def run_line(self, line):
+        self.socket.sendall(line.encode() + b'; echo "d""one:$?:end"\r')
+        text = read_until(self.socket, self.buffer, b'done:')
+        status = read_until(self.socket, self.buffer, b':end')
+        return int(status[:-4]), text.decode(errors='replace')
 
-class DiagnosticBridge(Logger):
-    def open_session(self, **options):
-        session = Session(self.bin / 'diagbridge', self.directory, **options)
-        self.addCleanup(session.close)
-        session.read_until('logger> ')
-        return session
+    def test_ordinary_commands_work(self):
+        status, text = self.run_line('cd /bin && pwd && ls | head -3 && id -u')
+        self.assertEqual(status, 0, text)
+        self.assertIn('/bin\r\n', text)
+        status, text = self.run_line('cat /var/log/openwave/system.jsonl | grep -c logged')
+        self.assertEqual(status, 0, text)
+        status, text = self.run_line('echo hello > /tmp/note && cat /tmp/note && stty size')
+        self.assertEqual(status, 0, text)
+        self.assertIn('hello\r\n24 80', text)
 
-    def seed(self):
-        self.start()
-        self.send(1, 'app.launch.request', 'requested', 'LAUNCH', 'aaaa1111', 'APP', 'com.one')
-        self.send(1, 'app.launch.exec', 'started', 'LAUNCH', 'aaaa1111', 'APP', 'com.one', 'PROCESS', '42')
-        self.send(4, 'app.launch.failed', 'denied', 'LAUNCH', 'bbbb2222', 'APP', 'com.two')
-        self.wait_for(lambda r: sum(x['code'].startswith('app.') for x in r) == 3)
+    def test_application_and_data_folders_cannot_be_read_even_if_present(self):
+        for line in ('ls /System/Applications', 'cat /System/Applications/com.openwave.files/private',
+                     'cat /Data/private', 'ls /Data', 'ls /', 'cat /proc/self/root/Data/private',
+                     'ln -s /Data/private /tmp/link && cat /tmp/link', 'cp /Data/private /tmp/copy'):
+            status, text = self.run_line(line)
+            self.assertNotEqual(status, 0, line)
+            self.assertNotIn('-secret', text, line)
+        status, _ = self.run_line('echo x > /var/log/openwave/system.jsonl')
+        self.assertNotEqual(status, 0)
+        status, _ = self.run_line('cp /bin/busybox /tmp/sh && /tmp/sh -c true')
+        self.assertNotEqual(status, 0)
 
-    def test_banner_and_help_list_the_fixed_commands(self):
-        self.seed()
-        session = self.open_session()
-        text = session.command('help')
-        for word in ('show', 'follow', 'launch', 'status', 'apps', 'start APP', 'stop APP', 'quit', 'severity=LEVEL'):
-            self.assertIn(word, text)
-        self.assertNotIn('shell', text.lower())
+    def test_ctrl_c_stops_a_command(self):
+        self.socket.sendall(b'echo began; sleep 60\r')
+        read_until(self.socket, self.buffer, b'began\r\n')
+        time.sleep(0.3)
+        self.socket.sendall(b'\x03')
+        status, text = self.run_line('echo back')
+        self.assertEqual(status, 0, text)
 
-    def test_show_filters_and_launch_timeline(self):
-        self.seed()
-        session = self.open_session()
-        errors = session.command('show severity=error json')
-        records = [json.loads(line) for line in errors.splitlines() if line.startswith('{')]
-        self.assertEqual([r['code'] for r in records], ['app.launch.failed'])
-        last = session.command('show 1 code=app.')
-        self.assertEqual(sum('app.launch' in line for line in last.splitlines()), 1)
-        self.assertIn('app.launch.failed', last)
-        timeline = session.command('launch aaaa1111')
-        self.assertIn('+      0.0 ms', timeline)
-        self.assertIn('process=42', timeline)
-        self.assertIn('(no matching records)', session.command('show app=com.nothing'))
-        self.assertIn('current.jsonl', session.command('status'))
+    def test_exit_ends_the_helper(self):
+        self.socket.sendall(b'exit\r')
+        self.assertEqual(self.process.wait(10), 0)
 
-    def test_shell_syntax_is_never_executed(self):
-        self.seed()
-        marker = self.work / 'executed'
-        session = self.open_session()
-        for line in ('sh', f'/bin/sh -c "touch {marker}"', f'$(touch {marker})', f'`touch {marker}`',
-                     f'show; touch {marker}', f'show | touch {marker}', f'show app=$(touch{marker})', f'!touch {marker}'):
-            reply = session.command(line)
-            self.assertIn('error:', reply, line)
-            time.sleep(0.25)
-        self.assertFalse(marker.exists())
-        self.assertEqual(session.children(), [])
+    def test_closing_the_connection_kills_the_shell(self):
+        self.socket.sendall(b'echo began; sleep 60\r')
+        read_until(self.socket, self.buffer, b'began\r\n')
+        self.socket.close()
+        self.assertEqual(self.process.wait(10), 0)
 
-    def test_malformed_input_is_bounded_and_rejected(self):
-        self.seed()
-        session = self.open_session()
-        self.assertIn('line too long', session.command('x' * 5000))
-        self.assertIn('too many arguments', session.command('show ' + ' '.join(['json'] * 20)))
-        self.assertIn('error:', session.command('show source=../../etc/passwd'))
-        self.assertIn('error:', session.command('show 99999'))
-        self.assertIn('unknown severity', session.command('show severity=loud'))
-        self.assertIn('unknown filter', session.command('show colour=blue'))
-        session.send(bytes([255, 251, 1, 255, 253, 3, 255, 250, 31, 0, 80, 0, 24, 255, 240, 0, 1, 2, 27, 0x80, 0xfe]))
-        reply = session.command('status')
-        self.assertIn('stored:', reply)
-        self.assertNotIn('unknown command', reply)
-        session.send('\x1b[A\x1b[D\x1bOB')
-        self.assertIn('stored:', session.command('status'))
-        session.send('shwo\x7f\x7f\x7fhow 1\r')
-        self.assertIn('app.launch.failed', session.read_until('logger> '))
-        self.assertIsNone(session.process.poll())
-
-    def test_follow_streams_new_records_until_stopped(self):
-        self.seed()
-        session = self.open_session()
-        session.send('follow code=test.live\r')
-        session.read_until('(following')
-        self.send(1, 'test.live', 'first live event')
-        self.assertIn('first live event', session.read_until('first live event'))
-        session.send('q')
-        session.read_until('(stopped)')
-        session.read_until('logger> ')
-        self.send(1, 'test.live', 'after stop')
-        session.drain()
-        self.assertNotIn(b'after stop', session.buffer)
-
-    def test_slow_client_never_blocks_logger_or_the_bridge(self):
-        self.seed()
-        session = self.open_session()
-        session.send('follow\r')
-        session.read_until('(following')
-        started = time.monotonic()
-        subprocess.run([str(self.bin / 'logger_send'), '--flood', '3000', 'y' * 200], env=self.env,
-                       capture_output=True, check=True, timeout=30)
-        self.assertLess(time.monotonic() - started, 10)
-        self.send(1, 'test.after_flood', 'logger still accepts events')
-        self.wait_for(lambda r: any(x['code'] == 'test.after_flood' for x in r))
-        time.sleep(1.5)
-        session.drain(quiet=1.0)
-        text = session.buffer.decode(errors='replace')
-        self.assertTrue('skipped by the 100/s rate limit' in text or 'dropped because the client' in text, text[-500:])
-        session.send('\r')
-        session.read_until('logger> ', timeout=10)
-        self.assertIn('stored:', session.command('status'))
-
-    def test_the_store_is_never_modified(self):
-        self.seed()
-        self.stop()
-        def snapshot():
-            return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in self.directory.iterdir()}
-        before = snapshot()
-        session = self.open_session()
-        session.command('show 1000 json')
-        session.command('launch aaaa1111')
-        session.send('follow\r')
-        session.read_until('(following')
-        session.send('\x03')
-        session.read_until('logger> ')
-        self.assertIn('Session ended', session.command('quit'))
-        self.assertEqual(snapshot(), before)
-
-    def start_bus(self):
-        config = self.work / 'bus.conf'
-        config.write_text(f'''<busconfig><type>session</type><listen>unix:path={self.work}/bus</listen>
-<auth>EXTERNAL</auth><policy context="default"><allow send_destination="*" eavesdrop="true"/>
-<allow eavesdrop="true"/><allow own="*"/></policy></busconfig>''')
-        daemon = subprocess.Popen(['dbus-daemon', '--config-file', str(config), '--nofork', '--print-address'],
-                                  stdout=subprocess.PIPE, text=True)
-        self.addCleanup(daemon.wait, 5)
-        self.addCleanup(daemon.terminate)
-        address = daemon.stdout.readline().strip()
-        daemon.stdout.close()
-        calls = self.work / 'calls.jsonl'
-        fake = subprocess.Popen([sys.executable, str(Path(__file__).with_name('fake_appd.py')), address, str(calls)],
-                                stdout=subprocess.PIPE, text=True)
-        self.addCleanup(fake.wait, 5)
-        self.addCleanup(fake.terminate)
-        self.assertEqual(fake.stdout.readline().strip(), 'ready')
-        fake.stdout.close()
-        return address, calls
-
-    def test_start_stop_and_apps_call_only_the_fixed_appd_methods(self):
-        if not shutil.which('dbus-daemon'):
-            self.skipTest('dbus-daemon is not available')
-        self.seed()
-        address, calls = self.start_bus()
-        session = self.open_session(bus=address)
-        listing = session.command('apps')
-        self.assertIn('com.openwave.files', listing)
-        self.assertIn('4242', listing)
-        self.assertIn('com.openwave.settings', listing)
-        self.assertNotIn('com.openwave.shell', listing)
-        self.assertIn('start requested for com.openwave.settings', session.command('start com.openwave.settings'))
-        self.assertIn('stop requested for com.openwave.files', session.command('stop com.openwave.files'))
-        self.assertIn('Application is not installed', session.command('stop com.example.denied'))
-        for line in ('start', 'stop a b', 'start ../etc', 'start $(id)', 'stop com.openwave.files;reboot'):
-            self.assertIn('error:', session.command(line), line)
-        recorded = [json.loads(line) for line in calls.read_text().splitlines()]
-        self.assertEqual(recorded, [
-            {'member': 'ListApplications', 'parameters': []},
-            {'member': 'Launch', 'parameters': ['com.openwave.settings', []]},
-            {'member': 'Terminate', 'parameters': ['com.openwave.files']},
-            {'member': 'Terminate', 'parameters': ['com.example.denied']},
-        ])
-        self.assertEqual(session.children(), [])
-
-    def test_control_without_appd_reports_an_error_and_keeps_running(self):
-        self.seed()
-        session = self.open_session()
-        self.assertIn('cannot reach appd', session.command('start com.openwave.files'))
-        self.assertIn('cannot reach appd', session.command('apps'))
-        self.assertIn('stored:', session.command('status'))
-
-    def test_refuses_to_run_as_root(self):
-        if not shutil.which('unshare') or subprocess.run(['unshare', '-r', 'true'], capture_output=True).returncode:
-            self.skipTest('user namespaces are not available')
-        result = subprocess.run(['unshare', '-r', str(self.bin / 'diagbridge'), '--device', '/dev/null'],
-                                capture_output=True, text=True, timeout=5)
-        self.assertEqual(result.returncode, 1)
-        self.assertIn('refusing to run as root', result.stderr)
-
-
-for _name in dir(Logger):
-    if _name.startswith('test_') and _name not in DiagnosticBridge.__dict__:
-        setattr(DiagnosticBridge, _name, None)
-del Logger
 
 if __name__ == '__main__':
     unittest.main()

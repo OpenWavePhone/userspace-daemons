@@ -18,7 +18,6 @@ const struct service_identity identity_services[] = {
     {"connectivityd", "connectivityd.pid", "connectivityd.service", OPENWAVE_SERVICES_DIR "/connectivityd", OPENWAVE_ROOT_SERVICE_UID, IDENTITY_SYSTEM},
     {"ocean", "ocean.pid", "openwave-ocean.service", OPENWAVE_OCEAN_EXECUTABLE, OPENWAVE_OCEAN_UID, IDENTITY_SYSTEM},
     {"android", "android-agent.pid", "openwave-android.service", "/usr/libexec/openwave-android-agent", OPENWAVE_ROOT_SERVICE_UID, IDENTITY_SYSTEM},
-    {"diagbridge", "diagbridge.pid", "diagbridge.service", OPENWAVE_SERVICES_DIR "/diagbridge", OPENWAVE_DIAGNOSTICS_UID, IDENTITY_SYSTEM},
 };
 
 const size_t identity_service_count = sizeof(identity_services) / sizeof(identity_services[0]);

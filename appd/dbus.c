@@ -176,18 +176,6 @@ static void method(GDBusConnection *connection, const char *sender, const char *
         failure(call, "Application session credentials are required"); return;
     }
     Instance *caller = appd_caller(m, uid, pid);
-    gboolean diagnostics = !caller && uid == APPD_DIAGNOSTICS_UID
-        && openwave_supervised_process_uid(uid, pid, "/run/openwave/diagbridge.pid", APPD_DIAGNOSTICS_UID);
-    if (diagnostics) {
-        if (strcmp(member, "ListApplications") && strcmp(member, "Launch") && strcmp(member, "Terminate")) {
-            failure(call, "The diagnostic bridge may only list, launch and terminate applications"); return;
-        }
-        if (strcmp(member, "ListApplications")) {
-            const char *target; g_variant_get_child(parameters, 0, "&s", &target);
-            appd_trace(2, "app.control.remote", NULL, target, "diagnostics", !strcmp(member, "Launch") ? "start" : "stop",
-                0, pid, "Requested over the diagnostic bridge");
-        }
-    }
     if (!strcmp(member, "UninstallWebApp") || !strcmp(member, "UninstallApplication")) {
         const char *id; g_variant_get(parameters, "(&s)", &id);
         appd_uninstall_application(m, caller, pid, trusted_renderer(m, uid, pid), id, call); return;
@@ -253,7 +241,7 @@ static void method(GDBusConnection *connection, const char *sender, const char *
         if (app && !appd_trusted_app(app)) appd_revoke(m, app);
         g_dbus_method_invocation_return_value(call, NULL); return;
     }
-    if (!caller && !privileged && !diagnostics && uid != 0 && !shell_launch(m, uid, pid, member)) { failure(call, "A managed application or privileged system process is required"); return; }
+    if (!caller && !privileged && uid != 0 && !shell_launch(m, uid, pid, member)) { failure(call, "A managed application or privileged system process is required"); return; }
     gboolean renderer = m->renderer && !strcmp(m->renderer, sender) && pid == m->renderer_pid;
     gboolean association_editor = caller && uid == m->uid
         && (!strcmp(caller->app->id, "com.openwave.settings") || !strcmp(caller->app->id, "com.openwave.files"))
@@ -524,7 +512,7 @@ static void method(GDBusConnection *connection, const char *sender, const char *
     if (!strcmp(member, "GetApplicationInfo")) {
         g_dbus_method_invocation_return_value(call, g_variant_new("(@a{sv})", appd_info(m, app, NULL)));
     } else if (!strcmp(member, "Terminate")) {
-        if (!privileged && !diagnostics && uid != 0 && (!caller || caller->app != app) && !(caller && appd_trusted_app(caller->app))) {
+        if (!privileged && uid != 0 && (!caller || caller->app != app) && !(caller && appd_trusted_app(caller->app))) {
             failure(call, "Applications may only terminate themselves"); g_strfreev(arguments); return;
         }
         cancel_pending(m, id);

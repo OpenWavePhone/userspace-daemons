@@ -1,0 +1,31 @@
+[Unit]
+Description=OpenWave diagnostic shell
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/bin/diagshell
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+DynamicUser=yes
+SupplementaryGroups=diagnostics
+RootDirectory=/usr/share/openwave/diagshell
+BindReadOnlyPaths=/lib64/ld-linux-x86-64.so.2 /lib64/libc.so.6 /lib64/libm.so.6
+BindReadOnlyPaths=-/var/log/openwave /sys
+TemporaryFileSystem=/sys/fs/cgroup:ro
+TemporaryFileSystem=/tmp:mode=1777,size=16M
+PrivateDevices=yes
+TemporaryFileSystem=/dev/shm:ro
+PrivatePIDs=yes
+ProtectProc=invisible
+PrivateNetwork=yes
+PrivateIPC=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+TasksMax=64
+MemoryMax=128M
+LimitCORE=0

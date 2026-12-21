@@ -27,7 +27,7 @@ class IdentityRegistrarTest(unittest.TestCase):
         defines = [f'-DOPENWAVE_RUNTIME_DIR="{self.runtime}"', f'-DOPENWAVE_PROC_DIR="{self.proc}"',
                    f'-DOPENWAVE_OWNER_UID={UID}', f'-DOPENWAVE_SOCKET_PATH="{self.socket_path}"',
                    f'-DOPENWAVE_ROOT_SERVICE_UID={UID}', f'-DOPENWAVE_OCEAN_UID={UID}',
-                   f'-DOPENWAVE_DIAGNOSTICS_UID={UID}', f'-DOPENWAVE_CLIENT_EXECUTABLE="{self.client}"',
+                   f'-DOPENWAVE_CLIENT_EXECUTABLE="{self.client}"',
                    f'-DOPENWAVE_IDLE_MILLISECONDS=3000', f'-DOPENWAVE_SERVICES_DIR="{base}"',
                    f'-DOPENWAVE_IDENTITY_DIR="{base}/identity.d"']
         self.server = base / 'openwave-identityd'
