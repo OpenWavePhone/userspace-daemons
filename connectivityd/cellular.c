@@ -1,5 +1,5 @@
 #include "cellular.h"
-#include "ofono.h"
+#include "telephony.h"
 
 #define MODEM_MANAGER "org.freedesktop.ModemManager1"
 #define MODEM_MANAGER_PATH "/org/freedesktop/ModemManager1"
@@ -352,7 +352,7 @@ void watch_cellular(Service *service)
     g_dbus_connection_signal_subscribe(service->bus, MODEM_MANAGER,
         "org.freedesktop.DBus.ObjectManager", NULL, MODEM_MANAGER_PATH, NULL,
         G_DBUS_SIGNAL_FLAGS_NONE, modem_manager_changed, service, NULL);
-    watch_ofono(service);
+    watch_telephony(service);
 }
 
 void set_cellular_enabled(Service *service, gboolean enabled)
@@ -361,7 +361,7 @@ void set_cellular_enabled(Service *service, gboolean enabled)
     cellular->enabled = enabled;
     g_hash_table_remove_all(cellular->asked);
     refresh(service);
-    set_ofono_enabled(service, enabled);
+    set_telephony_enabled(service, enabled);
 }
 
 void add_cellular_state(Service *service, GVariantBuilder *state)

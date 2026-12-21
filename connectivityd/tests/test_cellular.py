@@ -47,8 +47,8 @@ MODEM_POLICY = '''<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Conf
   <policy user="root">
     <allow own="org.freedesktop.ModemManager1"/>
     <allow send_destination="org.freedesktop.ModemManager1"/>
-    <allow own="org.ofono"/>
-    <allow send_destination="org.ofono"/>
+    <allow own="com.openwave.half"/>
+    <allow send_destination="com.openwave.half"/>
   </policy>
 </busconfig>
 '''
@@ -105,7 +105,9 @@ class Cellular(unittest.TestCase):
                          self.root / 'usr/share/dbus-1/interfaces')
         shutil.copy2(BUILD / 'connectivityd', self.root / 'testbin')
         shutil.copy2(SOURCE / 'tests/fake_modem_manager.py', self.root / 'testbin')
-        shutil.copy2(SOURCE / 'tests/fake_ofono.py', self.root / 'testbin')
+        shutil.copy2(SOURCE / 'tests/fake_half.py', self.root / 'testbin')
+        if library := os.environ.get('OPENWAVE_HALF_LIBRARY'):
+            shutil.copy2(library, self.root / 'testbin/libopenwave-half.so.0')
         self.spawn(['/usr/bin/dbus-daemon', '--config-file=/etc/bus.conf', '--nofork'])
         self.wait(lambda: (self.root / 'run/dbus/system_bus_socket').exists(), 'the bus')
         self.spawn(['/testbin/connectivityd'])
@@ -133,7 +135,8 @@ class Cellular(unittest.TestCase):
                 os.setuid(uid)
 
         process = subprocess.Popen(arguments, preexec_fn=enter, text=True,
-                                   env={'PATH': '/usr/bin', 'LANG': 'C.UTF-8'}, **options)
+                                   env={'PATH': '/usr/bin', 'LANG': 'C.UTF-8', 'LD_LIBRARY_PATH': '/testbin'},
+                                   **options)
         self.processes.append(process)
         return process
 
@@ -206,11 +209,11 @@ class Cellular(unittest.TestCase):
     def test_without_modem_manager(self):
         self.expect(False, False, 0, '', '')
 
-    def ofono(self, **initial):
-        return self.modem('fake_ofono.py', **initial)
+    def hardware(self, **initial):
+        return self.modem('fake_half.py', **initial)
 
-    def test_follows_an_ofono_modem(self):
-        modem = self.ofono()
+    def test_follows_a_hardware_modem(self):
+        modem = self.hardware()
         self.expect(True, True, 80, 'Binder Network', '+15550000000')
         self.change(modem, signal=25)
         self.expect(True, True, 25, 'Binder Network', '+15550000000')
@@ -230,30 +233,47 @@ class Cellular(unittest.TestCase):
         modem.wait()
         self.expect(False, False, 0, '', '')
 
-    def test_brings_an_ofono_modem_online(self):
-        modem = self.ofono(powered=False, online=False)
+    def test_asks_for_the_hardware_radio(self):
+        modem = self.hardware(online=False)
         self.expect(True, True, 80, 'Binder Network', '+15550000000')
-        self.expect_calls(modem, ['powered on', 'online on'])
+        self.expect_calls(modem, ['radio on'])
 
-    def test_flight_mode_takes_an_ofono_modem_offline(self):
-        modem = self.ofono()
+    def test_flight_mode_takes_a_hardware_modem_offline(self):
+        modem = self.hardware()
         self.expect(True, True, 80, 'Binder Network', '+15550000000')
-        self.expect_calls(modem, [])
+        self.expect_calls(modem, ['radio on'])
         self.radio(False)
-        self.expect_calls(modem, ['online off'])
+        self.expect_calls(modem, ['radio on', 'radio off'])
         self.expect(True, True, 0, 'Binder SIM', '+15550000000')
         self.radio(True)
-        self.expect_calls(modem, ['online off', 'online on'])
+        self.expect_calls(modem, ['radio on', 'radio off', 'radio on'])
         self.expect(True, True, 80, 'Binder Network', '+15550000000')
 
-    def test_does_not_hammer_an_ofono_modem_that_refuses(self):
-        modem = self.ofono(online=False, refuse=True)
-        self.expect_calls(modem, ['online on'])
+    def test_flight_mode_covers_a_hardware_modem_that_appears_later(self):
+        self.radio(False)
+        modem = self.hardware()
+        self.expect_calls(modem, ['radio off'])
+        self.change(modem, present=False)
+        self.change(modem, present=True, online=True)
+        self.expect_calls(modem, ['radio off', 'radio off'])
+
+    def test_does_not_hammer_a_hardware_modem_that_refuses(self):
+        modem = self.hardware(online=False, refuse=True)
+        self.expect_calls(modem, ['radio on'])
         self.change(modem, signal=10)
-        self.expect_calls(modem, ['online on'])
+        self.expect_calls(modem, ['radio on'])
+
+    def test_follows_the_hardware_service_across_restarts(self):
+        self.radio(False)
+        modem = self.hardware()
+        self.expect_calls(modem, ['radio off'])
+        modem.kill()
+        modem.wait()
+        self.expect(False, False, 0, '', '')
+        self.expect_calls(self.hardware(), ['radio off'])
 
     def test_prefers_modem_manager(self):
-        self.ofono()
+        self.hardware()
         self.expect(True, True, 80, 'Binder Network', '+15550000000')
         managed = self.modem()
         self.expect(True, True, 67, 'OpenWave Test', '+10000000000')

@@ -23,7 +23,7 @@ typedef struct {
     char *pairing_device;
     char *bluez_owner;
     struct Cellular *cellular;
-    struct Ofono *ofono;
+    struct Telephony *telephony;
 } Service;
 
 void emit_signal(Service *service, const char *name);

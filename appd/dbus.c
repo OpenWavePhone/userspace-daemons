@@ -223,7 +223,7 @@ static void method(GDBusConnection *connection, const char *sender, const char *
                 && !openwave_supervised_session_process(uid, pid, "/run/openwave/promptd.pid")
                 && !openwave_supervised_process(uid, pid, "/run/openwave/powerd.pid")
                 && !openwave_supervised_process(uid, pid, "/run/openwave/connectivityd.pid")
-                && !openwave_supervised_process(uid, pid, "/run/openwave/ofono.pid")
+                && !openwave_supervised_process(uid, pid, "/run/openwave/half.pid")
                 && !openwave_supervised_session_process(uid, pid, "/run/openwave/wallpaper.pid")) {
                 failure(call, "Only supervised identity consumers may resolve other applications"); return;
             }
