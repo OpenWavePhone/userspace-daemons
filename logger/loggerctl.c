@@ -24,6 +24,22 @@ static void emit_stdout(void *context, const char *text, size_t length)
     fwrite(text, 1, length, stdout);
 }
 
+static const char *sandbox_boot_id(void)
+{
+    const char *id = getenv("OPENWAVE_BOOT_ID");
+    return id && strlen(id) == 32 ? id : NULL;
+}
+
+static void boot_id(char *out, size_t size)
+{
+    const char *id = sandbox_boot_id();
+    if (!id) {
+        ow_boot_id(out, size);
+        return;
+    }
+    snprintf(out, size, "%.8s-%.4s-%.4s-%.4s-%.12s", id, id + 8, id + 12, id + 16, id + 20);
+}
+
 static int show(Options *o)
 {
     OwQueryStats stats = {0};
@@ -48,8 +64,9 @@ static int status(Options *o)
     const char *override = getenv("OPENWAVE_LOGGER_SOCKET");
     if (override && *override) socket_path = override;
     struct stat st;
-    int listening = !stat(socket_path, &st) && S_ISSOCK(st.st_mode);
-    printf("socket:    %s (%s)\n", socket_path, listening ? "present" : "missing");
+    int hidden = sandbox_boot_id() != NULL;
+    int listening = !hidden && !stat(socket_path, &st) && S_ISSOCK(st.st_mode);
+    printf("socket:    %s (%s)\n", socket_path, listening ? "present" : hidden ? "not visible here" : "missing");
     printf("directory: %s\n", o->directory);
     printf("boot:      %s\n", o->filter.current_boot);
     char **names;
@@ -65,7 +82,7 @@ static int status(Options *o)
     }
     ow_log_files_free(names, count);
     printf("stored:    %llu bytes\n", total);
-    return listening ? 0 : 3;
+    return listening || hidden ? 0 : 3;
 }
 
 static void usage(FILE *stream)
@@ -108,7 +125,7 @@ int main(int argc, char **argv)
         default: usage(stderr); return 2;
         }
     }
-    ow_boot_id(o.filter.current_boot, sizeof o.filter.current_boot);
+    boot_id(o.filter.current_boot, sizeof o.filter.current_boot);
     const char *command = optind < argc ? argv[optind++] : "show";
     if (!strcmp(command, "status")) return optind == argc ? status(&o) : (usage(stderr), 2);
     if (!strcmp(command, "launch")) {

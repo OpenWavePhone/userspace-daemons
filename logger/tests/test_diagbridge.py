@@ -174,10 +174,17 @@ class Shell(unittest.TestCase):
         shutil.copy2(BUSYBOX, cls.root / 'bin/busybox')
         subprocess.run([COMPILER, *FLAGS, '-static', str(SOURCE / 'diagshell.c'), '-o', str(cls.root / 'bin/diagshell')],
                        check=True)
+        subprocess.run([COMPILER, *FLAGS, '-static', '-I', str(SOURCE), '-I', str(SOURCE / 'include'),
+                        f'-DOPENWAVE_LOGGER_DIRECTORY="/var/log/openwave"',
+                        *(str(SOURCE / name) for name in ('loggerctl.c', 'record.c', 'query.c')),
+                        '-o', str(cls.root / 'bin/loggerctl')], check=True)
         for applet in (SOURCE / 'diagshell.applets').read_text().split():
             (cls.root / 'bin' / applet).symlink_to('busybox')
         shutil.copy2(SOURCE / 'diagshell.passwd', cls.root / 'etc/passwd')
-        (cls.root / 'var/log/openwave/system.jsonl').write_text('{"code":"logged"}\n')
+        record = '{"v":1,"boot":"%s","code":"%s"}\n'
+        (cls.root / 'var/log/openwave/current.jsonl').write_text(
+            record % ('01234567-89ab-cdef-0123-456789abcdef', 'logged.now')
+            + record % ('ffffffff-ffff-ffff-ffff-ffffffffffff', 'logged.before'))
         (cls.root / 'System/Applications/com.openwave.files/private').write_text('app-secret\n')
         (cls.root / 'Data/private').write_text('data-secret\n')
 
@@ -189,7 +196,8 @@ class Shell(unittest.TestCase):
         self.socket, child = socket.socketpair()
         self.process = subprocess.Popen(
             ['unshare', '--map-root-user', '--mount', '--pid', '--fork', '--kill-child', sys.executable, '-I', '-c',
-             SANDBOX, str(self.root)], stdin=child, stdout=child, stderr=subprocess.PIPE)
+             SANDBOX, str(self.root)], stdin=child, stdout=child, stderr=subprocess.PIPE,
+            env={**os.environ, 'OPENWAVE_BOOT_ID': '0123456789abcdef0123456789abcdef'})
         child.close()
         self.addCleanup(self.finish)
         self.buffer = bytearray()
@@ -212,11 +220,27 @@ class Shell(unittest.TestCase):
         status, text = self.run_line('cd /bin && pwd && ls | head -3 && id -u')
         self.assertEqual(status, 0, text)
         self.assertIn('/bin\r\n', text)
-        status, text = self.run_line('cat /var/log/openwave/system.jsonl | grep -c logged')
-        self.assertEqual(status, 0, text)
         status, text = self.run_line('echo hello > /tmp/note && cat /tmp/note && stty size')
         self.assertEqual(status, 0, text)
         self.assertIn('hello\r\n24 80', text)
+
+    def test_loggerctl_shows_this_boot_without_proc(self):
+        status, text = self.run_line('loggerctl | cat')
+        self.assertEqual(status, 0, text)
+        self.assertIn('logged.now', text)
+        self.assertNotIn('logged.before', text)
+        status, text = self.run_line('loggerctl --boot all > /tmp/all && grep -c logged /tmp/all')
+        self.assertEqual(status, 0, text)
+        self.assertIn('2\r\n', text)
+        status, text = self.run_line('loggerctl status')
+        self.assertEqual(status, 0, text)
+        self.assertIn('not visible here', text)
+
+    def test_proc_and_sys_cannot_be_read(self):
+        for line in ('ls /proc', 'cat /proc/version', 'cat /proc/self/status', 'ls /sys',
+                     'cat /proc/sys/kernel/random/boot_id'):
+            status, text = self.run_line(line)
+            self.assertNotEqual(status, 0, f'{line}: {text}')
 
     def test_application_and_data_folders_cannot_be_read_even_if_present(self):
         for line in ('ls /System/Applications', 'cat /System/Applications/com.openwave.files/private',
@@ -225,7 +249,7 @@ class Shell(unittest.TestCase):
             status, text = self.run_line(line)
             self.assertNotEqual(status, 0, line)
             self.assertNotIn('-secret', text, line)
-        status, _ = self.run_line('echo x > /var/log/openwave/system.jsonl')
+        status, _ = self.run_line('echo x > /var/log/openwave/current.jsonl')
         self.assertNotEqual(status, 0)
         status, _ = self.run_line('cp /bin/busybox /tmp/sh && /tmp/sh -c true')
         self.assertNotEqual(status, 0)

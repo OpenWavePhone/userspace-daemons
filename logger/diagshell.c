@@ -10,7 +10,6 @@
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
 #include <sys/signalfd.h>
-#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -33,8 +32,7 @@ static const struct {
     {"/lib64", RUN},
     {"/bin", READ},
     {"/etc", READ},
-    {"/proc", READ},
-    {"/sys", READ},
+    {"/bin/loggerctl", RUN},
     {"/var/log/openwave", READ},
     {"/tmp", SCRATCH},
     {"/dev", LANDLOCK_ACCESS_FS_READ_DIR},
@@ -49,13 +47,11 @@ static int allow(int ruleset, const char *path, __u64 access)
 {
     int fd = open(path, O_PATH | O_CLOEXEC);
     if (fd < 0) return errno == ENOENT ? 0 : -1;
-    struct stat info;
-    int result = fstat(fd, &info);
-    if (!result && !S_ISDIR(info.st_mode))
-        access &= LANDLOCK_ACCESS_FS_EXECUTE | LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_WRITE_FILE
+    struct landlock_path_beneath_attr rule = {.allowed_access = access, .parent_fd = fd};
+    int result = (int)syscall(SYS_landlock_add_rule, ruleset, LANDLOCK_RULE_PATH_BENEATH, &rule, 0);
+    if (result && errno == EINVAL) {
+        rule.allowed_access &= LANDLOCK_ACCESS_FS_EXECUTE | LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_WRITE_FILE
             | LANDLOCK_ACCESS_FS_TRUNCATE | LANDLOCK_ACCESS_FS_IOCTL_DEV;
-    if (!result) {
-        struct landlock_path_beneath_attr rule = {.allowed_access = access, .parent_fd = fd};
         result = (int)syscall(SYS_landlock_add_rule, ruleset, LANDLOCK_RULE_PATH_BENEATH, &rule, 0);
     }
     close(fd);
@@ -98,8 +94,11 @@ static void shell(const char *terminal)
         _exit(126);
     }
     if (chdir("/tmp")) _exit(126);
+    const char *id = getenv("OPENWAVE_BOOT_ID");
+    char boot[64];
+    snprintf(boot, sizeof boot, "OPENWAVE_BOOT_ID=%.32s", id ? id : "");
     char *const arguments[] = {"sh", "-i", NULL};
-    char *const environment[] = {"PATH=/bin", "HOME=/tmp", "TERM=vt100", "PS1=openwave:\\w\\$ ", NULL};
+    char *const environment[] = {"PATH=/bin", "HOME=/tmp", "TERM=vt100", "PS1=openwave:\\w\\$ ", boot, NULL};
     execve(SHELL, arguments, environment);
     fprintf(stderr, "diagshell: cannot run %s: %s\n", SHELL, strerror(errno));
     _exit(127);

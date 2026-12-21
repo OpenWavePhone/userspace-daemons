@@ -50,6 +50,7 @@ install: all
 	ln -sfn ../diagshell.socket $(SYSTEMD_SYSTEM)/sockets.target.wants/diagshell.socket
 	install -d -m 0755 $(addprefix $(SHELL_ROOT)/,bin dev etc lib64 proc run sys tmp var/log/openwave var/tmp)
 	$(PROGRAM) $(OUT)/diagshell $(SHELL_ROOT)/bin/diagshell
+	$(PROGRAM) $(OUT)/loggerctl $(SHELL_ROOT)/bin/loggerctl
 	$(DATA) diagshell.passwd $(SHELL_ROOT)/etc/passwd
 	touch $(addprefix $(SHELL_ROOT)/lib64/,ld-linux-x86-64.so.2 libc.so.6 libm.so.6)
 	for applet in $$(cat diagshell.applets); do ln -sfn busybox $(SHELL_ROOT)/bin/$$applet; done
