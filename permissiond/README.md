@@ -38,7 +38,7 @@ applications' private data cannot be opened through ambient filesystem paths,
 even when ordinary file modes would otherwise allow a read.
 
 Regular application launch fails closed without cgroup v2 or Landlock ABI 6.
-Build the matching kernel with `ninja kernel`. Its firmware source is
+Build the matching kernel with `./build-openwave -C out/openwave kernel_image`. Its firmware source is
 resolved through the exported target sysroot, preserving embedded Wi-Fi firmware.
 
 Service clients verify UID 0, bus-owner PID, and PID start time against

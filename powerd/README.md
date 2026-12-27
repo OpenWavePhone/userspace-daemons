@@ -23,5 +23,3 @@ Guest acceptance
 uses `scripts/test-openwave-boot.py --power reboot` with an explicitly selected
 image/kernel; it clicks the actual Settings controls, verifies cancellation,
 a second boot ID, and actual poweroff.
-See [the recovery report](../../../docs/SETTINGS-POWER-UNINSTALL-RECOVERY.md) for artifacts
-and the QEMU command.

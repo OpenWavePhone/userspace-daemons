@@ -42,6 +42,4 @@ Run the appearance end-to-end check, which builds nothing and needs a built daem
 `dbus-run-session -- python3 userspace/daemons/wallpaperagentd/tests/apply_appearance.py DAEMON LOADER LIBRARY_PATH`.
 
 Run the writer-identity and appearance-lookup regression with
-`python3 userspace/daemons/wallpaperagentd/tests/test_authorization.py`. Guest coverage
-of the real Settings file/photo selection, crop and save flow is recorded in
-[the recovery report](../../../docs/PORTAL-WALLPAPER-OPENRC-RECOVERY.md).
+`python3 userspace/daemons/wallpaperagentd/tests/test_authorization.py`.

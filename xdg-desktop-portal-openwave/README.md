@@ -53,7 +53,7 @@ The design and protocol checks were informed by
 `desktop-portal/settings.c`, `tests/test_settings.py`, and
 `doc/writing-a-new-backend.rst`. Implementation code was written for OpenWave.
 
-The regular `ninja userspace` command builds and stages the service,
+The `userspace` target builds and stages the service,
 contracts, activation metadata, and SELinux policy. To test both APIs on an
 isolated host session bus with a native executable:
 

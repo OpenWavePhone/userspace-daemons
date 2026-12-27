@@ -25,16 +25,14 @@ These daemons build inside an OpenWave OS tree, where this repository is the
 `userspace/daemons` submodule. They use the tree's SDK, configuration files and
 shared sources, so a clone of this repository on its own does not build.
 
-In the OpenWave OS tree, fetch every submodule and source at its pinned version:
+In the OpenWave OS tree, follow its `README.md` to fetch the sources and configure
+the build. This builds the daemons along with the system apps:
 
 ```sh
-ninja sync
+./build-openwave -C out/openwave userspace
 ```
 
-`ninja userspace` then builds and installs the daemons along with the
-system apps. It needs a toolchain and target system root that are already built;
-building those from a fresh clone does not work yet. To build only the daemons
-once the SDK is installed:
+To build only the daemons once the SDK is installed:
 
 ```sh
 source env.sh --build

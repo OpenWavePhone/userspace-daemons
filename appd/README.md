@@ -6,12 +6,9 @@ Ocean owns the compositor, dock, drawer, recent cards, and visual handoff.
 
 ## Registry and metadata
 
-Applications are discovered from desktop entries (see
-[APPD-DESKTOP-ENTRIES.md](../../../docs/APPD-DESKTOP-ENTRIES.md)); `/System/Applications`
+Applications are discovered from desktop entries; `/System/Applications`
 and `/Applications` hold the verified manifests that decide how an entry may run. Full application IDs replace the previous short IDs. Desktop entries
 call `/System/Services/openwave-launch` with an ID and are not launch metadata.
-See [the native bundle contract](../../../docs/APPLICATION-BUNDLES.md) for validation,
-installation, migration, Qt paths, and enforcement status.
 
 ## D-Bus and public SDK
 
@@ -210,7 +207,7 @@ is outside this migration.
 
 - `userspace/daemons/appd/{main,registry,process,dbus}.c`, `appd.h`, Makefile and configuration.
 - Canonical Applications1 XML and system-bus policy.
-- `userspace/init.c`, `userspace/CMakeLists.txt`: boot and build integration.
+- `userspace/CMakeLists.txt`: build integration.
 - `userspace/sdk/libopenwave-applications/ApplicationsClient.*`, `ApplicationChannel.*`,
   `userspace/sdk/CMakeLists.txt`: SDK transport and compatible launch API.
 - `OceanLauncher/OceanLauncher/AppController.*`, `Main.qml`: registry, lifecycle,
@@ -264,6 +261,3 @@ the actual executable PID, UID and start ticks in `start_post`. appd and its
 clients validate protected root-owned, SELinux-labeled proofs rather than
 relying on a legacy initializer. Ocean readiness requires compositor creation,
 a rendered frame, an owned Wayland socket and an accepted appd handshake.
-
-See [the integration report](../../../docs/APPD-OCEAN-OPENRC-INTEGRATION.md) for
-root causes, metadata and identity invariants, tests and per-image boot evidence.

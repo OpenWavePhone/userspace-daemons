@@ -96,6 +96,4 @@ python3 userspace/daemons/openwave-portal/tests/run_contract.py
 ```
 
 This builds a temporary test-only broker against the target SDK and runs it on
-a private D-Bus session. Production brokers reject test-root arguments. The
-enforcing guest Wallpaper workflow is documented in
-[the recovery report](../../../docs/PORTAL-WALLPAPER-OPENRC-RECOVERY.md).
+a private D-Bus session. Production brokers reject test-root arguments.
