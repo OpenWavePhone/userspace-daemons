@@ -77,7 +77,8 @@ The protected store is
 file 0600). Version 1 records include application/user identity, permission,
 state, grant duration, session identity, creation/modification timestamps, and
 expiry. Updates use atomic replacement and fsync. Invalid ownership, symlinks,
-unsafe permissions, unsupported schemas, and damaged records fail closed.
+unsafe permissions, unsupported schemas, and damaged records are refused, and
+access is denied.
 
 Permanent decisions survive restarts. Session grants survive permissiond
 restarts only within the same appd session. Restarting appd terminates its old

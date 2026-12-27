@@ -178,7 +178,7 @@ adopted helpers together, avoiding competing waitpid owners.
 systemd mounts cgroup v2. Each launch enters
 `/sys/fs/cgroup/openwave-apps/app-<uuid>` before exec. `cgroup.kill` also removes
 helpers that change process groups. On restart appd cleans leftover cgroups.
-Without cgroup v2, only trusted components may launch; regular apps fail closed. `/run/openwave/appd` records PID,
+Without cgroup v2, only trusted components may launch; regular apps are not started. `/run/openwave/appd` records PID,
 executable and start time for verified fallback recovery. Leaders also receive a
 parent-death signal.
 

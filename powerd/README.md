@@ -19,7 +19,6 @@ request returns a retryable error.
 
 Output goes to the journal; read it with `journalctl -u powerd`.
 
-Guest acceptance
-uses `scripts/test-openwave-boot.py --power reboot` with an explicitly selected
-image/kernel; it clicks the actual Settings controls, verifies cancellation,
-a second boot ID, and actual poweroff.
+To test it in a guest, run `scripts/test-openwave-boot.py --power reboot` with an
+image and a kernel. It clicks the buttons in Settings, cancels once, reboots,
+checks that the boot ID changed, and powers off.
