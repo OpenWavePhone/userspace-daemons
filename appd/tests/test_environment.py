@@ -16,6 +16,7 @@ class EnvironmentTests(unittest.TestCase):
             source.write_text(r'''
 #include "process.c"
 gboolean appd_trusted_app(App *app) { return !strcmp(app->id, "com.openwave.settings"); }
+const char *appd_engine_bundle(App *app) { (void)app; return NULL; }
 int main(void)
 {
     Manager manager = {.runtime = "/run/user/1000", .home = "/Data/Users/ocean", .user = "ocean", .uid = 1000};
@@ -30,7 +31,19 @@ int main(void)
     manager.runtime = "/run/qa-session";
     env = environment(&manager, &app, &instance);
     g_assert_cmpstr(g_environ_getenv(env, "WAYLAND_DISPLAY"), ==, "/run/qa-session/wayland-0");
+    g_assert_cmpstr(g_environ_getenv(env, "XDG_SESSION_TYPE"), ==, "wayland");
+    g_assert_cmpstr(g_environ_getenv(env, "GDK_BACKEND"), ==, "wayland");
+    g_assert_cmpstr(g_environ_getenv(env, "SDL_VIDEODRIVER"), ==, "wayland");
     g_strfreev(env);
+    g_setenv("OPENWAVE_WAYLAND_SOCKET", "wayland-7", TRUE);
+    env = environment(&manager, &app, &instance);
+    g_assert_cmpstr(g_environ_getenv(env, "WAYLAND_DISPLAY"), ==, "/run/qa-session/wayland-7");
+    g_strfreev(env);
+    g_setenv("OPENWAVE_WAYLAND_SOCKET", "../escape", TRUE);
+    env = environment(&manager, &app, &instance);
+    g_assert_cmpstr(g_environ_getenv(env, "WAYLAND_DISPLAY"), ==, "/run/qa-session/wayland-0");
+    g_strfreev(env);
+    g_unsetenv("OPENWAVE_WAYLAND_SOCKET");
     app.id = "org.openwave.qa.fixture";
     instance.runtime = "/run/openwave/apps/fixture";
     instance.data = "/Data/Users/ocean/.DataLocation/Applications/org.openwave.qa.fixture";

@@ -1,6 +1,7 @@
 #ifndef APPD_H
 #define APPD_H
 
+#include <string.h>
 #include "preferences.h"
 #include <gio/gio.h>
 #include <sys/types.h>
@@ -200,6 +201,13 @@ void appd_release_isolation(Instance *instance);
 gboolean appd_publish_preferences(gpointer manager);
 gboolean appd_preferences_store(Manager *manager, const AppdPreferenceChange *change, GError **error);
 gboolean appd_publish_sockets(Manager *manager);
+/* The compositor's socket in the session runtime directory. Configure it for appd and the compositor alike. */
+static inline const char *appd_wayland_socket(void)
+{
+    const char *name = g_getenv("OPENWAVE_WAYLAND_SOCKET");
+    return name && *name && strlen(name) <= 64 && !strchr(name, '/') && strcmp(name, ".") && strcmp(name, "..")
+        ? name : "wayland-0";
+}
 
 App *appd_read_bundle(const char *directory);
 char *appd_create_webapp(Manager *manager, Instance *caller, guint pid,

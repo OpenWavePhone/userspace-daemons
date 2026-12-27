@@ -434,11 +434,12 @@ static char **environment(Manager *m, App *app, Instance *instance)
         if (g_getenv(names[i])) env = g_environ_setenv(env, names[i], g_getenv(names[i]), TRUE);
     const char *pairs[][2] = {{"PATH", "/usr/bin:/bin"}, {"QT_QPA_PLATFORM", "wayland"},
         {"QT_WAYLAND_DISABLE_WINDOWDECORATION", "1"},
+        {"XDG_SESSION_TYPE", "wayland"}, {"GDK_BACKEND", "wayland"}, {"SDL_VIDEODRIVER", "wayland"},
         {"QSG_RHI_BACKEND", "opengl"}, {"DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/run/dbus/system_bus_socket"},
         {"OPENWAVE_APP_ID", app->id}, {"HOME", m->home}, {"USER", m->user}, {"LOGNAME", m->user},
         {"XDG_RUNTIME_DIR", instance->runtime}, {"OPENWAVE_SESSION_USER", m->user}};
     for (guint i = 0; i < G_N_ELEMENTS(pairs); ++i) env = g_environ_setenv(env, pairs[i][0], pairs[i][1], TRUE);
-    char *wayland = g_build_filename(m->runtime, "wayland-0", NULL);
+    char *wayland = g_build_filename(m->runtime, appd_wayland_socket(), NULL);
     env = g_environ_setenv(env, "WAYLAND_DISPLAY", wayland, TRUE); g_free(wayland);
     char *session = appd_trusted_app(app) ? g_strdup_printf("unix:path=%s/bus", m->runtime)
         : g_strdup("unix:path=/run/openwave/session-bus");
@@ -480,7 +481,7 @@ static gboolean launch_inner(Manager *m, App *app, char **arguments, gboolean fi
     gint64 began = g_get_monotonic_time();
     g_autofree char *delivered = NULL;
     char *delivered_args[] = {NULL, NULL};
-    char *socket = g_build_filename(m->runtime, "wayland-0", NULL);
+    char *socket = g_build_filename(m->runtime, appd_wayland_socket(), NULL);
     struct stat st;
     gboolean ready = m->ready && !m->quitting && lstat(socket, &st) == 0 && S_ISSOCK(st.st_mode) && st.st_uid == m->uid;
     g_free(socket);

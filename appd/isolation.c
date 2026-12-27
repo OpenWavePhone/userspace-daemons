@@ -411,7 +411,7 @@ static gboolean publish_socket(const char *source, const char *target, uid_t uid
 }
 gboolean appd_publish_sockets(Manager *manager)
 {
-    char *wayland = g_build_filename(manager->runtime, "wayland-0", NULL);
+    char *wayland = g_build_filename(manager->runtime, appd_wayland_socket(), NULL);
     char *bus = g_build_filename(manager->runtime, "bus", NULL);
     gboolean okay = publish_socket(wayland, "/run/openwave/wayland-0", manager->uid)
         && publish_socket(bus, "/run/openwave/session-bus", manager->uid);

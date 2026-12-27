@@ -421,7 +421,7 @@ static void method(GDBusConnection *connection, const char *sender, const char *
         if (!renderer) { failure(call, "Only the registered compositor can announce readiness"); return; }
         gboolean ready; g_variant_get(parameters, "(b)", &ready);
         if (ready) {
-            char *socket = g_build_filename(m->runtime, "wayland-0", NULL); struct stat st;
+            char *socket = g_build_filename(m->runtime, appd_wayland_socket(), NULL); struct stat st;
             ready = lstat(socket, &st) == 0 && S_ISSOCK(st.st_mode) && st.st_uid == m->uid;
             g_free(socket);
         }
