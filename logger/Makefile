@@ -32,6 +32,12 @@ $(OUT)/diagbridge: $(call objects,diagbridge.c)
 $(OUT)/diagshell: $(call objects,diagshell.c)
 	$(CC) $^ -o $@
 
+ifeq ($(firstword $(subst -, ,$(TRIPLE))),aarch64)
+LOADER := /lib/ld-linux-aarch64.so.1
+else
+LOADER := /lib64/ld-linux-x86-64.so.2
+endif
+
 install: all
 	$(PROGRAM) $(OUT)/loggerd $(SERVICES)/loggerd
 	$(PROGRAM) $(OUT)/loggerctl $(SERVICES)/loggerctl
@@ -46,11 +52,13 @@ install: all
 	ln -sfn ../diagbridge.service $(SYSTEMD_SYSTEM)/multi-user.target.wants/diagbridge.service
 	$(DATA) diagshell.socket $(SYSTEMD_SYSTEM)/diagshell.socket
 	$(DATA) diagshell@.service $(SYSTEMD_SYSTEM)/diagshell@.service
+	sed -i "s|/lib64/ld-linux-x86-64.so.2|$(LOADER)|" $(SYSTEMD_SYSTEM)/diagshell@.service
 	mkdir -p $(SYSTEMD_SYSTEM)/sockets.target.wants
 	ln -sfn ../diagshell.socket $(SYSTEMD_SYSTEM)/sockets.target.wants/diagshell.socket
 	install -d -m 0755 $(addprefix $(SHELL_ROOT)/,bin dev etc lib64 proc run sys tmp var/log/openwave var/tmp)
 	$(PROGRAM) $(OUT)/diagshell $(SHELL_ROOT)/bin/diagshell
 	$(PROGRAM) $(OUT)/loggerctl $(SHELL_ROOT)/bin/loggerctl
 	$(DATA) diagshell.passwd $(SHELL_ROOT)/etc/passwd
-	touch $(addprefix $(SHELL_ROOT)/lib64/,ld-linux-x86-64.so.2 libc.so.6 libm.so.6)
+	install -d -m 0755 $(dir $(SHELL_ROOT)$(LOADER))
+	touch $(SHELL_ROOT)$(LOADER) $(addprefix $(SHELL_ROOT)/lib64/,libc.so.6 libm.so.6)
 	for applet in $$(cat diagshell.applets); do ln -sfn busybox $(SHELL_ROOT)/bin/$$applet; done

@@ -30,6 +30,9 @@ static const struct {
 } rules[] = {
     {SHELL, RUN},
     {"/lib64", RUN},
+#if defined(__aarch64__)
+    {"/lib/ld-linux-aarch64.so.1", LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_EXECUTE},
+#endif
     {"/bin", READ},
     {"/etc", READ},
     {"/bin/loggerctl", RUN},
