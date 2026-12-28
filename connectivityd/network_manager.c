@@ -1,5 +1,6 @@
 #include "network_manager.h"
 #include "hostname.h"
+#include "mobile_data.h"
 
 gboolean require_nm(Service *service, GDBusMethodInvocation *invocation)
 {
@@ -17,6 +18,8 @@ static void nm_notify(GObject *object, GParamSpec *property, gpointer data)
         nm_client_get_nm_running(service->nm) && !service->hostname_initialized) {
         restore_device_name(service);
     }
+    if (object == (GObject *) service->nm && g_strcmp0(property->name, "nm-running") == 0)
+        refresh_mobile_profile(service, TRUE);
     emit_state(service);
 }
 
@@ -38,6 +41,7 @@ static void nm_device_added(NMClient *client, NMDevice *device, gpointer data)
         g_signal_connect(device, "access-point-added", G_CALLBACK(wifi_ap_changed), service);
         g_signal_connect(device, "access-point-removed", G_CALLBACK(wifi_ap_changed), service);
     }
+    refresh_mobile_profile(service, TRUE);
     emit_state(service);
 }
 

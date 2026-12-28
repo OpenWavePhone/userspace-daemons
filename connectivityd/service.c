@@ -3,6 +3,7 @@
 #include "ethernet.h"
 #include "bluetooth.h"
 #include "cellular.h"
+#include "mobile_data.h"
 
 void emit_signal(Service *service, const char *name)
 {
@@ -130,6 +131,7 @@ GVariant *get_state(Service *service)
     add_ip_state(&state, active_device);
     add_ethernet_state(service, &state);
     add_cellular_state(service, &state);
+    add_mobile_data_state(service, &state);
     g_free(adapter);
     g_free(active_ssid);
     return g_variant_builder_end(&state);

@@ -24,6 +24,7 @@ typedef struct {
     char *bluez_owner;
     struct Cellular *cellular;
     struct Telephony *telephony;
+    struct MobileData *mobile_data;
 } Service;
 
 void emit_signal(Service *service, const char *name);

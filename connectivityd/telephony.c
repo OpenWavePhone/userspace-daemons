@@ -1,6 +1,6 @@
 #include "telephony.h"
+#include "mobile_data.h"
 
-#include <OpenWave/half.h>
 #include <glib-unix.h>
 
 struct Telephony {
@@ -61,6 +61,18 @@ static void read_modem(struct Telephony *telephony, const half_record *modem, Ce
     }
 }
 
+static void read_mobile_data(Service *service, const half_record *modem)
+{
+    struct Telephony *telephony = service->telephony;
+    const char *state = half_record_get_string(modem, "data");
+    half_list *reply = NULL;
+    if (state && g_strcmp0(state, "unavailable")
+            && half_control(telephony->client, telephony->modem, "data_settings", NULL, 0, &reply) != HALF_OK)
+        state = NULL;
+    update_mobile_data(service, state, half_list_at(reply, 0));
+    half_list_free(reply);
+}
+
 static void refresh(Service *service)
 {
     struct Telephony *telephony = service->telephony;
@@ -84,8 +96,10 @@ static void refresh(Service *service)
         read_modem(telephony, first, &reading);
         if (telephony->apply)
             apply_power(telephony);
+        read_mobile_data(service, first);
     } else {
         g_clear_pointer(&telephony->modem, g_free);
+        update_mobile_data(service, NULL, NULL);
     }
     half_list_free(modems);
     report_telephony(service, &reading);
@@ -117,8 +131,24 @@ static gboolean hardware_ready(int descriptor, GIOCondition condition, gpointer 
     return G_SOURCE_CONTINUE;
 }
 
+int control_modem(Service *service, const char *operation, const half_property *arguments, size_t count)
+{
+    struct Telephony *telephony = service->telephony;
+    if (!telephony->client || !telephony->modem)
+        return HALF_ERROR_UNAVAILABLE;
+    return half_control(telephony->client, telephony->modem, operation, arguments, count, NULL);
+}
+
+void connect_mobile_data(Service *service)
+{
+    int result = control_modem(service, "connect_data", NULL, 0);
+    if (result != HALF_OK)
+        g_printerr("connectivityd: could not open the data connection: %s\n", half_strerror(result));
+}
+
 void watch_telephony(Service *service)
 {
+    watch_mobile_data(service);
     struct Telephony *telephony = g_new0(struct Telephony, 1);
     service->telephony = telephony;
     telephony->enabled = TRUE;

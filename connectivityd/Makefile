@@ -6,7 +6,7 @@ CPPFLAGS_$(NAME) := -I$(SYSROOT)/usr/include/libnm $(GLIB_CFLAGS)
 
 all: $(OUT)/connectivityd
 
-$(OUT)/connectivityd: $(call objects,main.c service.c dbus.c network_manager.c hostname.c wifi.c ethernet.c wifi_profiles.c wifi_operations.c bluetooth.c cellular.c telephony.c bluetooth_agent.c)
+$(OUT)/connectivityd: $(call objects,main.c service.c dbus.c network_manager.c hostname.c wifi.c ethernet.c wifi_profiles.c wifi_operations.c bluetooth.c cellular.c telephony.c mobile_data.c bluetooth_agent.c)
 	$(CC) $^ -o $@ $(RPATH) -lopenwave-half -lopenwave-identity -lnm $(GLIB_LIBS) -lopenwave-xml
 
 install: all

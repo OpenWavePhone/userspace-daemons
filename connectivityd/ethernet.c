@@ -1,4 +1,5 @@
 #include "ethernet.h"
+#include "mobile_data.h"
 
 static gboolean usable_ethernet(NMDevice *device)
 {
@@ -32,7 +33,7 @@ NMDeviceEthernet *ethernet_device(Service *service)
     int best_rank = -1;
     for (guint i = 0; devices && i < devices->len; ++i) {
         NMDevice *device = g_ptr_array_index((GPtrArray *) devices, i);
-        if (!usable_ethernet(device))
+        if (!usable_ethernet(device) || is_mobile_device(service, device))
             continue;
         int rank = ethernet_rank(device);
         if (rank > best_rank) {
@@ -68,6 +69,8 @@ const char *primary_connection_name(Service *service)
     if (!devices || !devices->len)
         return "";
     NMDevice *device = g_ptr_array_index((GPtrArray *) devices, 0);
+    if (is_mobile_device(service, device))
+        return "cellular";
     if (NM_IS_DEVICE_ETHERNET(device))
         return "ethernet";
     if (NM_IS_DEVICE_WIFI(device))

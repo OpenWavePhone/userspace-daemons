@@ -28,7 +28,9 @@ INTROSPECTION = '''<node>
 </node>'''
 
 state = {'present': True, 'sim': True, 'signal': 80, 'carrier': 'Binder Network', 'sim_carrier': 'Binder SIM',
-         'numbers': ['+15550000000'], 'status': 'registered', 'online': True, 'refuse': False}
+         'numbers': ['+15550000000'], 'status': 'registered', 'online': True, 'refuse': False,
+         'data': 'no_access_point', 'data_refuse': False, 'roaming': False, 'link': {}, 'changes': 0,
+         'access_point': {'name': '', 'user': '', 'password': '', 'protocol': ''}}
 calls = []
 subscribers = set()
 
@@ -48,7 +50,37 @@ def device():
     }
     if registered:
         values['strength'] = GLib.Variant('x', state['signal'])
+    values['data'] = GLib.Variant('s', state['data'])
+    values['data_changes'] = GLib.Variant('x', state['changes'])
     return values
+
+
+def data_settings():
+    values = {'roaming': GLib.Variant('b', state['roaming'])}
+    for key in ('name', 'user', 'protocol'):
+        values[key] = GLib.Variant('s', state['access_point'][key])
+    if state['data'] == 'on':
+        for key, value in state['link'].items():
+            values[key] = GLib.Variant('x' if isinstance(value, int) else 's', value)
+    return values
+
+
+def data_request(operation, arguments):
+    if operation == 'connect_data':
+        calls.append('connect')
+        if not state['data_refuse']:
+            state['data'] = 'on'
+    elif operation == 'set_data_roaming':
+        calls.append('roaming ' + ('on' if arguments['on'] else 'off'))
+        state['roaming'] = arguments['on']
+    elif operation == 'set_access_point':
+        calls.append('access point ' + ' '.join(arguments[key] for key in ('name', 'user', 'password', 'protocol')))
+        state['access_point'] = arguments
+        state['data'] = 'ready'
+    else:
+        calls.append('data ' + ('on' if arguments['on'] else 'off'))
+        state['data'] = 'off' if not arguments['on'] else 'ready' if state['access_point']['name'] else 'no_access_point'
+    state['changes'] += 1
 
 
 def number():
@@ -81,6 +113,12 @@ def method(connection, sender, path, interface, name, parameters, invocation):
             invocation.return_dbus_error(NAME + '.Error.NotFound', 'no such device')
         elif operation == 'subscriber_number':
             invocation.return_value(GLib.Variant('(aa{sv})', ([{'number': GLib.Variant('s', number())}],)))
+        elif operation == 'data_settings':
+            invocation.return_value(GLib.Variant('(aa{sv})', ([data_settings()],)))
+        elif operation in ('set_data', 'set_data_roaming', 'set_access_point', 'connect_data'):
+            data_request(operation, arguments)
+            invocation.return_value(GLib.Variant('(aa{sv})', ([],)))
+            announce(connection)
         else:
             calls.append('radio ' + ('on' if arguments['on'] else 'off'))
             invocation.return_value(GLib.Variant('(aa{sv})', ([],)))
@@ -100,6 +138,7 @@ def command(source, condition, connection):
     was_present = state['present']
     previous = device()
     state.update(values)
+    state['changes'] += 1
     if state['present'] and not was_present:
         announce(connection, 'DeviceAdded')
     elif was_present and not state['present']:

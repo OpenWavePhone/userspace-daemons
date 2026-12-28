@@ -17,6 +17,12 @@ ROOTFS = Path(os.environ.get('OPENWAVE_ROOTFS', REPOSITORY / 'rootfs'))
 BUILD = Path(os.environ.get('CONNECTIVITY_BUILD', REPOSITORY / 'out' / f'daemons-{TRIPLE}' / 'connectivityd'))
 OCEAN = 1000
 APPLICATION = 1001
+# A NetworkManager of this machine, for a machine that cannot run the one in the root file system.
+NETWORK_MANAGER = os.environ.get('CONNECTIVITY_NETWORK_MANAGER')
+LINK = {'interface': 'mobile0', 'address': '10.20.30.2', 'prefix': 24, 'gateway': '10.20.30.1',
+        'servers': '10.20.30.53,10.20.30.54'}
+LINK6 = {'interface': 'mobile0', 'address6': '2001:db8::2', 'prefix6': 64, 'gateway6': 'fe80::1',
+         'servers6': '2001:db8::53'}
 
 POLICY = '''<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
@@ -49,6 +55,8 @@ MODEM_POLICY = '''<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Conf
     <allow send_destination="org.freedesktop.ModemManager1"/>
     <allow own="com.openwave.half"/>
     <allow send_destination="com.openwave.half"/>
+    <allow own="org.freedesktop.NetworkManager"/>
+    <allow send_destination="org.freedesktop.NetworkManager"/>
   </policy>
 </busconfig>
 '''
@@ -58,7 +66,9 @@ import sys
 from gi.repository import Gio, GLib
 sys.stdin.readline()
 bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
-arguments = GLib.Variant('(b)', (sys.argv[2] == 'true',)) if len(sys.argv) > 2 else None
+values = [value == 'true' if value in ('true', 'false') else value for value in sys.argv[2:]]
+signature = ''.join('b' if isinstance(value, bool) else 's' for value in values)
+arguments = GLib.Variant(f'({signature})', values) if values else None
 try:
     reply = bus.call_sync('org.openwave.Connectivity', '/org/openwave/Connectivity', 'org.openwave.Connectivity1',
                           sys.argv[1], arguments, None, Gio.DBusCallFlags.NONE, 5000, None)
@@ -80,7 +90,7 @@ class Cellular(unittest.TestCase):
         self.addCleanup(self.destroy)
         self.root = self.work / 'root'
         self.root.mkdir()
-        for name in ('usr/lib64', 'usr/lib', 'usr/bin', 'lib', 'lib64'):
+        for name in ('usr/lib64', 'usr/lib', 'usr/bin', 'usr/sbin', 'lib', 'lib64'):
             target = self.root / name
             target.mkdir(parents=True)
             mount('--bind', ROOTFS / name, target)
@@ -110,7 +120,10 @@ class Cellular(unittest.TestCase):
             shutil.copy2(library, self.root / 'testbin/libopenwave-half.so.0')
         self.spawn(['/usr/bin/dbus-daemon', '--config-file=/etc/bus.conf', '--nofork'])
         self.wait(lambda: (self.root / 'run/dbus/system_bus_socket').exists(), 'the bus')
-        self.spawn(['/testbin/connectivityd'])
+        self.start_service()
+
+    def start_service(self):
+        self.service = self.spawn(['/testbin/connectivityd'])
         self.wait(lambda: self.gdbus('GetState').returncode == 0, 'connectivityd')
 
     def destroy(self):
@@ -281,6 +294,133 @@ class Cellular(unittest.TestCase):
         managed.wait()
         self.expect(True, True, 80, 'Binder Network', '+15550000000')
 
+    def data(self, state, roaming=False):
+        self.wait(lambda: self.has('mobileDataState', f"'{state}'")
+                  and self.has('mobileDataRoaming', 'true' if roaming else 'false'), f'mobile data {state}')
+
+    def test_mobile_data_needs_an_access_point(self):
+        self.data('Unavailable')
+        self.assertEqual(self.call('SetMobileDataEnabled', 0, 'true'), 'error org.openwave.Connectivity.Unavailable')
+        modem = self.hardware()
+        self.data('NoAccessPoint')
+        self.expect_calls(modem, ['radio on'])
+        self.assertEqual(self.call('SetAccessPoint', 0, 'internet', 'someone', 'secret'), 'ok')
+        self.data('Connected')
+        self.expect_calls(modem, ['radio on', 'access point internet someone secret dual', 'connect'])
+        self.assertEqual(self.call('GetAccessPoint'), 'ok internet someone')
+        self.assertNotIn('someone', self.state())
+        self.assertEqual(self.call('SetMobileDataEnabled', 0, 'false'), 'ok')
+        self.data('Off')
+        self.assertEqual(self.call('SetMobileDataRoaming', 0, 'true'), 'ok')
+        self.data('Off', roaming=True)
+        self.assertEqual(self.call('SetMobileDataEnabled', 0, 'true'), 'ok')
+        self.data('Connected', roaming=True)
+        self.change(modem, present=False)
+        self.data('Unavailable')
+
+    def test_mobile_data_returns_after_a_drop_but_gives_the_network_a_rest(self):
+        modem = self.hardware(data='on', link=LINK)
+        self.data('Connected')
+        self.change(modem, data='ready')
+        self.data('Connected')
+        self.expect_calls(modem, ['radio on', 'connect'])
+        self.change(modem, data='ready', data_refuse=True)
+        self.data('Connecting')
+        self.wait(lambda: self.calls(modem).count('connect') >= 2, 'the second attempt')
+        for signal in range(5):
+            self.change(modem, signal=signal)
+        self.assertLessEqual(self.calls(modem).count('connect'), 3)
+        self.change(modem, data='waiting')
+        self.data('Waiting')
+
+    def test_only_settings_change_mobile_data(self):
+        modem = self.hardware()
+        self.expect_calls(modem, ['radio on'])
+        for method, *arguments in (('SetMobileDataEnabled', 'true'), ('SetMobileDataRoaming', 'true'),
+                                   ('SetAccessPoint', 'internet', '', ''), ('GetAccessPoint',)):
+            self.assertEqual(self.call(method, APPLICATION, *arguments),
+                             'error org.freedesktop.DBus.Error.AccessDenied', method)
+            self.assertEqual(self.call(method, OCEAN, *arguments),
+                             'error org.openwave.Connectivity.Unauthorized', method)
+        self.expect_calls(modem, ['radio on'])
+
+    def network(self, *kind):
+        """A network of its own with one card, and a real NetworkManager."""
+        subprocess.run(['ip', 'link', 'add', 'mobile0', *kind], check=True)
+        self.addCleanup(subprocess.run, ['ip', 'link', 'delete', 'mobile0'], stderr=subprocess.DEVNULL)
+        etc = self.root / 'etc/NetworkManager'
+        etc.mkdir()
+        (etc / 'NetworkManager.conf').write_text('[main]\nplugins=keyfile\ndns=none\nno-auto-default=*\n')
+        for name in ('run/NetworkManager', 'var/lib/NetworkManager'):
+            (self.root / name).mkdir(parents=True)
+        arguments = ['--no-daemon', '--log-level=INFO', '--config=/etc/NetworkManager/NetworkManager.conf',
+                     '--system-config-dir=/etc/NetworkManager/none']
+        # Read-only, as in a container: otherwise NetworkManager asks this machine's udev about the card.
+        system = Path('/sys') if NETWORK_MANAGER else self.root / 'sys'
+        system.mkdir(exist_ok=True)
+        mount('-t', 'sysfs', '-o', 'ro', 'sysfs', system)
+        self.addCleanup(subprocess.run, ['umount', '--lazy', str(system)], check=True)
+        if NETWORK_MANAGER:
+            for name in ('etc/NetworkManager', 'run/NetworkManager', 'var/lib/NetworkManager'):
+                (Path('/') / name).mkdir(parents=True, exist_ok=True)
+                mount('--bind', self.root / name, Path('/') / name)
+                self.addCleanup(subprocess.run, ['umount', '--lazy', str(Path('/') / name)], check=True)
+            environment = dict(os.environ, DBUS_SYSTEM_BUS_ADDRESS=f'unix:path={self.root}/run/dbus/system_bus_socket')
+            manager = subprocess.Popen([NETWORK_MANAGER, *arguments], env=environment, stderr=subprocess.DEVNULL)
+            self.processes.append(manager)
+        else:
+            manager = self.spawn(['/usr/sbin/NetworkManager', *arguments], stderr=subprocess.DEVNULL)
+        self.wait(lambda: self.has('networkManagerAvailable', 'true'), 'NetworkManager')
+        return manager
+
+    def ip(self, *arguments):
+        return subprocess.run(['ip', *arguments], stdout=subprocess.PIPE, text=True, check=True).stdout
+
+    def check_link(self, *kind):
+        self.network(*kind)
+        modem = self.hardware(data='on', link=LINK)
+        self.wait(lambda: 'default via 10.20.30.1 dev mobile0 proto static metric 700' in self.ip('route')
+                  and '10.20.30.2/24' in self.ip('address', 'show', 'mobile0'), 'the address and the route')
+        self.wait(lambda: self.has('primaryConnection', "'cellular'"), 'the primary connection')
+        self.assertTrue(self.has('dnsServers', "['10.20.30.53', '10.20.30.54']"), self.state())
+        self.assertTrue(self.has('ethernetDeviceAvailable', 'false'), self.state())
+        self.change(modem, link=LINK6)
+        self.wait(lambda: 'default via fe80::1 dev mobile0 proto static metric 700' in self.ip('-6', 'route')
+                  and '2001:db8::2/64' in self.ip('address', 'show', 'mobile0'), 'the IPv6 address and route')
+        self.wait(lambda: '10.20.30' not in self.ip('address'), 'the old address to go')
+        self.change(modem, link=dict(LINK, prefix=0, gateway=''))
+        self.wait(lambda: 'default dev mobile0 proto static scope link metric 700' in self.ip('route')
+                  and '10.20.30.2/32' in self.ip('address', 'show', 'mobile0'), 'a route without a gateway')
+        self.change(modem, data='waiting')
+        self.wait(lambda: not self.ip('route') and '10.20.30' not in self.ip('address'), 'the route to go')
+
+    def test_mobile_data_sets_up_an_ethernet_like_card(self):
+        self.check_link('type', 'veth', 'peer', 'name', 'network0')
+
+    def test_mobile_data_sets_up_a_modem_card(self):
+        self.check_link('type', 'ifb')
+
+    def test_mobile_data_replaces_the_profile_of_an_earlier_service(self):
+        manager = self.network('type', 'veth', 'peer', 'name', 'network0')
+        modem = self.hardware(data='on', link=LINK)
+        self.wait(lambda: 'metric 700' in self.ip('route'), 'the route')
+        self.assertFalse(list((self.root / 'etc/NetworkManager').glob('system-connections/*')))
+        self.service.kill()
+        self.service.wait()
+        self.change(modem, link=dict(LINK, address='10.20.30.9'))
+        self.start_service()
+        self.wait(lambda: '10.20.30.9/24' in self.ip('address', 'show', 'mobile0'), 'the new address')
+        self.assertNotIn('10.20.30.2/24', self.ip('address', 'show', 'mobile0'))
+        self.assertIsNone(manager.poll())
+
+    def test_mobile_data_waits_for_the_card(self):
+        self.network('type', 'veth', 'peer', 'name', 'network0')
+        subprocess.run(['ip', 'link', 'delete', 'mobile0'], check=True)
+        self.hardware(data='on', link=LINK)
+        self.data('Connected')
+        subprocess.run(['ip', 'link', 'add', 'mobile0', 'type', 'veth', 'peer', 'name', 'network0'], check=True)
+        self.wait(lambda: 'metric 700' in self.ip('route'), 'the route')
+
     def test_follows_the_modem(self):
         modem = self.modem()
         self.expect(True, True, 67, 'OpenWave Test', '+10000000000')
@@ -413,7 +553,7 @@ class Cellular(unittest.TestCase):
 if __name__ == '__main__':
     if os.environ.get('CONNECTIVITY_TEST_INSIDE') != '1':
         os.environ['CONNECTIVITY_TEST_INSIDE'] = '1'
-        os.execvp('unshare', ['unshare', '--map-auto', '--map-root-user', '--mount', '--pid', '--fork',
+        os.execvp('unshare', ['unshare', '--map-auto', '--map-root-user', '--mount', '--net', '--pid', '--fork',
                               '--mount-proc', '--kill-child', sys.executable, os.path.abspath(__file__),
                               *sys.argv[1:]])
     os.umask(0o022)

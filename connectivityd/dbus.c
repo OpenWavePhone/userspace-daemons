@@ -6,6 +6,7 @@
 #include "bluetooth.h"
 #include "hostname.h"
 #include "cellular.h"
+#include "mobile_data.h"
 
 static gboolean authorized_control(GDBusConnection *bus, const char *sender, const char *method)
 {
@@ -77,7 +78,8 @@ static void handle_method(GDBusConnection *connection, const char *sender,
         return;
     }
     if (handle_wifi_method(service, method, parameters, invocation) ||
-        handle_bluetooth_method(service, method, parameters, invocation))
+        handle_bluetooth_method(service, method, parameters, invocation) ||
+        handle_mobile_data_method(service, method, parameters, invocation))
         return;
     return_error(invocation, BUS_NAME ".UnknownMethod", "Unknown method");
 }
