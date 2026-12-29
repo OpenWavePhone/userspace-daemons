@@ -217,6 +217,23 @@ static int open_beneath(Request *request, const char *path, int flags, mode_t mo
     return fd;
 }
 
+/* Without a file type database, sound files would go unnoticed. The chooser in Ocean has the same check. */
+static const char *audio_type(const char *header, gsize length, const char *path)
+{
+    if (length >= 10 && !memcmp(header, "ID3", 3)) return "audio/mpeg";
+    if (length >= 4 && (guchar) header[0] == 0xff && ((guchar) header[1] & 0xe6) == 0xe2
+        && ((guchar) header[2] & 0xf0) != 0xf0 && ((guchar) header[2] & 0x0c) != 0x0c) return "audio/mpeg";
+    if (length >= 36 && !memcmp(header, "OggS", 4)
+        && (!memcmp(header + 28, "\x01vorbis", 7) || !memcmp(header + 28, "OpusHead", 8))) return "audio/ogg";
+    if (length >= 12 && !memcmp(header + 4, "ftyp", 4)) {
+        /* Many M4A files only say that they are MP4, which could also be a video. */
+        const char *dot = strrchr(path, '.');
+        if (!memcmp(header + 8, "M4A ", 4) || !memcmp(header + 8, "M4B ", 4)
+            || (dot && !g_ascii_strcasecmp(dot, ".m4a"))) return "audio/mp4";
+    }
+    return NULL;
+}
+
 static gboolean allowed_type(Request *request, const char *path)
 {
     if (!request->mime_types || !request->mime_types[0]) return TRUE;
@@ -239,11 +256,16 @@ static gboolean allowed_type(Request *request, const char *path)
         known = "image/webp";
     else if (length >= 4 && memcmp(header, "\xed\xab\xee\xdb", 4) == 0)
         known = "application/x-rpm";
+    else
+        known = audio_type(header, length, path);
     gboolean uncertain = FALSE;
     char *content_type = known ? NULL : g_content_type_guess(path,
         (const guchar *) header, length, &uncertain);
     char *guessed = content_type ? g_content_type_get_mime_type(content_type) : NULL;
     const char *mime = known ? known : guessed;
+    /* The guess may only go by the file's name, so these have to pass audio_type(). */
+    if (!known && mime && (g_str_equal(mime, "audio/mpeg") || g_str_equal(mime, "audio/ogg")
+            || g_str_equal(mime, "audio/mp4"))) mime = NULL;
     gboolean accepted = FALSE;
     for (char **allowed = request->mime_types; mime && *allowed; ++allowed) {
         const char *star = strchr(*allowed, '*');

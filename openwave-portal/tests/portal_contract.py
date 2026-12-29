@@ -189,6 +189,30 @@ def main():
             call(requester, "CancelRequest", GLib.Variant("(o)", (rejected,)), "()")
             call(requester, "TakeResult", GLib.Variant("(o)", (rejected,)), "(uasah)")
 
+            sounds = ["audio/mpeg", "audio/ogg", "audio/mp4"]
+            page = b"OggS\0\2" + bytes(20) + b"\1\x1e"
+            for name, content, accepted in (
+                    ("tagged.mp3", b"ID3\4\0\0\0\0\0\0" + bytes(90), True),
+                    ("plain.mp3", b"\xff\xfb\x90\x64" + bytes(90), True),
+                    ("vorbis.ogg", page + b"\1vorbis" + bytes(60), True),
+                    ("opus.ogg", page + b"OpusHead" + bytes(60), True),
+                    ("video.ogg", page + b"\x80theora" + bytes(60), False),
+                    ("itunes.m4a", b"\0\0\0\x20ftypM4A " + bytes(90), True),
+                    ("other.m4a", b"\0\0\0\x20ftypmp42" + bytes(90), True),
+                    ("video.mp4", b"\0\0\0\x20ftypmp42" + bytes(90), False),
+                    ("text.mp3", b"not a song" * 9, False)):
+                song = storage / name
+                song.write_bytes(content)
+                chooser = call(requester, "OpenFile", options(mime_types=sounds), "(o)")[0]
+                complete = lambda: call(backend, "CompleteRequest", GLib.Variant("(ouas)", (chooser, 1, [str(song)])), "()")
+                if accepted:
+                    complete()
+                else:
+                    expect_error(complete, "InvalidSelection")
+                    call(requester, "CancelRequest", GLib.Variant("(o)", (chooser,)), "()")
+                assert call(requester, "TakeResult", GLib.Variant("(o)", (chooser,)), "(uasah)")[1] == (
+                    [name] if accepted else []), name
+
             for invalid in ("image/p*", "image/**", "*/png", "image/"):
                 expect_error(lambda: call(requester, "OpenFile", options(mime_types=[invalid]), "(o)"), "InvalidRequest")
             expect_error(lambda: call(requester, "OpenFile", options(image_source="../outside"), "(o)"), "InvalidRequest")
