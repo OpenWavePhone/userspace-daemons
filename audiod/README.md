@@ -9,6 +9,51 @@ isolated applications do not need access to `/dev/snd`. Capture remains denied
 by the existing server policy. The configuration reuses PipeWire's installed
 ALSA definitions from commit `fd60e04525f3a04d90bf50085222e0cc9139b4a4`.
 
+## System sounds
+
+The sounds live in `/System/Sounds`:
+
+| Folder | Installed by | What it is for |
+| --- | --- | --- |
+| `ringtone` | Phone | Incoming calls |
+| `notification` | Ocean | `Default` plays for anything that asks for attention by itself |
+| `ui` | Ocean | Lock, unlock, screenshot and volume key |
+
+`audiod` only plays them. Phone's code decides when to ring and Ocean decides about the
+rest, through three methods that only Ocean and root may call:
+
+| Method | What it does |
+| --- | --- |
+| `PlaySound("ui/lock")` | Plays a sound once |
+| `StartRinging()` | Repeats the chosen ringtone until it is stopped or the caller leaves the bus |
+| `StopRinging()` | Stops it |
+
+A sound is a 16-bit WAV file with one or two channels, named without `.wav`. The same sound
+twice within 80 ms plays once, at most four play together, and the volume key is silent
+while music plays. The sounds do not count as `Playing` in `GetState`.
+`scripts/make-sounds.py` in the OpenWave OS tree makes the ones in `ui`.
+
+## Ringtones
+
+`/System` is read-only, so ringtones that people add are kept in
+`/Data/System/Sounds/ringtone`, and the name of the chosen one in
+`/Data/System/Sounds/chosen-ringtone`. Without a choice, the first one in
+`/System/Sounds/ringtone` rings, or else the first added one.
+
+Settings turns an MP3, Ogg or M4A file into a WAV file and hands over the result, so
+`audiod` never reads the original. It checks the WAV file again before it saves it. Only
+Settings and root may call these:
+
+| Method | What it does |
+| --- | --- |
+| `GetRingtones()` | Gives the chosen name, and every name with whether it was added |
+| `AddRingtone(name, wav)` | Saves a ringtone and gives the name it got, for example `Song 2` if `Song` was taken |
+| `RemoveRingtone(name)` | Deletes an added ringtone |
+| `ChooseRingtone(name)` | Makes it the one that rings |
+| `PreviewRingtone(name)`, `StopPreview()` | Plays it once, unless the phone is ringing |
+
+`RingtonesChanged` is sent after each change. There can be 50 added ringtones.
+
 ## QEMU playback
 
 The reference kernel and Waydroid kernel build VirtIO sound and ALSA into

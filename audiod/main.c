@@ -1,3 +1,6 @@
+#include "ringtones.h"
+#include "sounds.h"
+
 #include <OpenWave/OpenWaveXml.h>
 #include <gio/gio.h>
 #include <pipewire/keys.h>
@@ -19,6 +22,10 @@ typedef struct {
     guint bus_owner;
     guint pending_plugins;
     gboolean ready;
+    sounds *sounds;
+    ringtones *ringtones;
+    guint ringer;
+    gboolean previewing;
 } AudioService;
 
 static void emit_changed(AudioService *service)
@@ -100,7 +107,11 @@ static gboolean is_playing(AudioService *service)
         WpNode *node = g_value_get_object(&value);
         const char *media_class = wp_pipewire_object_get_property(
             WP_PIPEWIRE_OBJECT(node), PW_KEY_MEDIA_CLASS);
+        const char *name = wp_pipewire_object_get_property(
+            WP_PIPEWIRE_OBJECT(node), PW_KEY_NODE_NAME);
+        /* A ringtone or a key press is not something the user is listening to. */
         playing = media_class && g_str_equal(media_class, "Stream/Output/Audio")
+            && g_strcmp0(name, SOUNDS_NODE_NAME)
             && wp_node_get_state(node, NULL) == WP_NODE_STATE_RUNNING;
         g_value_unset(&value);
     }
@@ -177,7 +188,7 @@ static GVariant *devices_variant(AudioService *service)
     return g_variant_new("(aa{sv})", &devices);
 }
 
-static gboolean can_set_volume(GDBusConnection *bus, const char *sender)
+static gboolean is_from(GDBusConnection *bus, const char *sender, const char *wanted)
 {
     g_autoptr(GVariant) reply = g_dbus_connection_call_sync(bus,
         "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
@@ -191,7 +202,147 @@ static gboolean can_set_volume(GDBusConnection *bus, const char *sender)
     if (!g_variant_lookup(fields, "UnixUserID", "u", &uid))
         return FALSE;
     return uid == 0 || (g_variant_lookup(fields, "LinuxSecurityLabel", "^&ay", &label)
-        && g_str_equal(label, "system_u:system_r:openwave_shell_t:s0"));
+        && g_str_equal(label, wanted));
+}
+
+static gboolean is_ocean(GDBusConnection *bus, const char *sender)
+{
+    return is_from(bus, sender, "system_u:system_r:openwave_shell_t:s0");
+}
+
+static gboolean is_settings(GDBusConnection *bus, const char *sender)
+{
+    return is_from(bus, sender, "system_u:system_r:openwave_settings_t:s0");
+}
+
+static void stop_ringing(AudioService *service)
+{
+    if (service->ringer)
+        g_bus_unwatch_name(service->ringer);
+    service->ringer = 0;
+    service->previewing = FALSE;
+    sounds_stop_ringing(service->sounds);
+}
+
+static void on_ringer_gone(GDBusConnection *connection, const char *name, gpointer data)
+{
+    (void) connection;
+    (void) name;
+    stop_ringing(data);
+}
+
+static void return_failure(GDBusMethodInvocation *invocation, const GError *error)
+{
+    g_dbus_method_invocation_return_dbus_error(invocation,
+        g_error_matches(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT)
+            || g_error_matches(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA) ? BUS_NAME ".InvalidArgument"
+        : g_error_matches(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND) ? BUS_NAME ".NotFound"
+        : BUS_NAME ".OperationFailed", error->message);
+}
+
+/* Rings until StopRinging, or plays the ringtone once so that it can be heard in Settings. */
+static gboolean ring(AudioService *service, const char *sender, const char *name, gboolean preview, GError **error)
+{
+    clip *audio = ringtones_load(service->ringtones, name, error);
+    if (!audio)
+        return FALSE;
+    stop_ringing(service);
+    if (!sounds_ring(service->sounds, audio, !preview, error))
+        return FALSE;
+    /* If the caller goes away in the middle of it, nobody is left to stop the ringing. */
+    service->ringer = g_bus_watch_name_on_connection(service->bus, sender,
+        G_BUS_NAME_WATCHER_FLAGS_NONE, NULL, on_ringer_gone, service, NULL);
+    service->previewing = preview;
+    return TRUE;
+}
+
+static void ringtone_call(AudioService *service, const char *sender, const char *method,
+                          GVariant *parameters, GDBusMethodInvocation *invocation)
+{
+    gboolean reading = g_str_equal(method, "GetRingtones");
+    if (!is_settings(service->bus, sender) && !(reading && is_ocean(service->bus, sender))) {
+        g_dbus_method_invocation_return_dbus_error(invocation,
+            "org.freedesktop.DBus.Error.AccessDenied", "Only Settings may change the ringtones");
+        return;
+    }
+    if (reading) {
+        g_dbus_method_invocation_return_value(invocation, ringtones_state(service->ringtones));
+        return;
+    }
+    if (g_str_equal(method, "StopPreview")) {
+        if (service->previewing)
+            stop_ringing(service);
+        g_dbus_method_invocation_return_value(invocation, NULL);
+        return;
+    }
+    g_autoptr(GVariant) first = g_variant_get_child_value(parameters, 0);
+    const char *name = g_variant_get_string(first, NULL);
+    g_autoptr(GError) error = NULL;
+    if (g_str_equal(method, "PreviewRingtone")) {
+        if (!service->ready || (service->ringer && !service->previewing)) {
+            g_dbus_method_invocation_return_dbus_error(invocation, BUS_NAME ".Unavailable",
+                service->ready ? "The phone is ringing" : "Audio service is not ready");
+            return;
+        }
+        if (ring(service, sender, name, TRUE, &error))
+            g_dbus_method_invocation_return_value(invocation, NULL);
+        else
+            return_failure(invocation, error);
+        return;
+    }
+    g_autofree char *added = NULL;
+    if (g_str_equal(method, "AddRingtone")) {
+        g_autoptr(GVariant) data = g_variant_get_child_value(parameters, 1);
+        gsize length;
+        const void *wav = g_variant_get_fixed_array(data, &length, 1);
+        added = ringtones_add(service->ringtones, name, wav, length, &error);
+    } else if (g_str_equal(method, "RemoveRingtone")) {
+        ringtones_remove(service->ringtones, name, &error);
+    } else {
+        ringtones_choose(service->ringtones, name, &error);
+    }
+    if (error) {
+        return_failure(invocation, error);
+        return;
+    }
+    g_dbus_method_invocation_return_value(invocation, added ? g_variant_new("(s)", added) : NULL);
+    g_dbus_connection_emit_signal(service->bus, NULL, OBJECT_PATH, INTERFACE, "RingtonesChanged", NULL, NULL);
+}
+
+static void sound_call(AudioService *service, const char *sender, const char *method,
+                       GVariant *parameters, GDBusMethodInvocation *invocation)
+{
+    if (!is_ocean(service->bus, sender)) {
+        g_dbus_method_invocation_return_dbus_error(invocation,
+            "org.freedesktop.DBus.Error.AccessDenied", "Only Ocean may play system sounds");
+        return;
+    }
+    if (g_str_equal(method, "StopRinging")) {
+        if (!service->previewing)
+            stop_ringing(service);
+        g_dbus_method_invocation_return_value(invocation, NULL);
+        return;
+    }
+    if (!service->ready) {
+        g_dbus_method_invocation_return_dbus_error(invocation,
+            BUS_NAME ".Unavailable", "Audio service is not ready");
+        return;
+    }
+    g_autoptr(GError) error = NULL;
+    gboolean success;
+    if (g_str_equal(method, "StartRinging")) {
+        success = ring(service, sender, NULL, FALSE, &error);
+    } else {
+        const char *name;
+        g_variant_get(parameters, "(&s)", &name);
+        /* Ticks on top of music would only be in the way. */
+        success = (g_str_equal(name, "ui/volume") && is_playing(service))
+            || sounds_play(service->sounds, name, &error);
+    }
+    if (success)
+        g_dbus_method_invocation_return_value(invocation, NULL);
+    else
+        return_failure(invocation, error);
 }
 
 static void method_call(GDBusConnection *connection, const char *sender,
@@ -210,7 +361,17 @@ static void method_call(GDBusConnection *connection, const char *sender,
         g_dbus_method_invocation_return_value(invocation, devices_variant(service));
         return;
     }
-    if (g_str_equal(method, "SetVolume") && !can_set_volume(connection, sender)) {
+    if (g_str_equal(method, "PlaySound") || g_str_equal(method, "StartRinging")
+        || g_str_equal(method, "StopRinging")) {
+        sound_call(service, sender, method, parameters, invocation);
+        return;
+    }
+    if (g_str_has_suffix(method, "Ringtone") || g_str_equal(method, "GetRingtones")
+        || g_str_equal(method, "StopPreview")) {
+        ringtone_call(service, sender, method, parameters, invocation);
+        return;
+    }
+    if (g_str_equal(method, "SetVolume") && !is_ocean(connection, sender)) {
         g_dbus_method_invocation_return_dbus_error(invocation,
             "org.freedesktop.DBus.Error.AccessDenied", "Only Ocean may change the system volume");
         return;
@@ -361,7 +522,12 @@ int main(void)
         g_printerr("audiod could not connect to PipeWire\n");
         return 1;
     }
+    service.ringtones = ringtones_new(SOUNDS_DIRECTORY, ADDED_SOUNDS_DIRECTORY);
+    service.sounds = sounds_new(wp_core_get_pw_core(service.core));
     g_main_loop_run(service.loop);
+    stop_ringing(&service);
+    g_clear_pointer(&service.sounds, sounds_free);
+    g_clear_pointer(&service.ringtones, ringtones_free);
     g_bus_unown_name(service.bus_owner);
     g_dbus_connection_unregister_object(service.bus, service.registration);
     g_clear_object(&service.defaults);
