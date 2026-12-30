@@ -304,7 +304,10 @@ static void method(GDBusConnection *connection, const char *sender, const char *
         if (app && !appd_trusted_app(app)) appd_revoke(m, app);
         g_dbus_method_invocation_return_value(call, NULL); return;
     }
-    if (!caller && !privileged && uid != 0 && !session_launch(m, uid, pid, member)) { failure(call, "A managed application or privileged system process is required"); return; }
+    /* permissiond can ask about an application before it runs, and promptd checks here that it exists. */
+    gboolean prompt = !strcmp(member, "GetApplicationInfo")
+        && openwave_supervised_session_process(uid, pid, "/run/openwave/promptd.pid");
+    if (!caller && !privileged && !prompt && uid != 0 && !session_launch(m, uid, pid, member)) { failure(call, "A managed application or privileged system process is required"); return; }
     gboolean renderer = m->renderer && !strcmp(m->renderer, sender) && pid == m->renderer_pid;
     gboolean association_editor = caller && uid == m->uid
         && (!strcmp(caller->app->id, "com.openwave.settings") || !strcmp(caller->app->id, "com.openwave.files"))

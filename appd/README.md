@@ -256,6 +256,8 @@ cgroup v2 are mandatory; launch fails closed when either is unavailable.
 privileged `ResolveCaller`/`ResolveProcess` operations are limited to supervised
 system consumers and resolve kernel credentials against live launch cgroups and
 start times. Executing Settings from another app does not change its identity.
+`promptd` may also call `GetApplicationInfo`, to check that the application a
+question is about exists before it has started.
 `RevokeAccess` is permissiond-only and kills all instances/helpers in the affected
 regular application's cgroups. See [permissiond](../permissiond/README.md).
 
