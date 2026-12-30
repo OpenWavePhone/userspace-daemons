@@ -544,7 +544,7 @@ class Cellular(unittest.TestCase):
         shell = self.spawn(['/usr/bin/python3', '-c', CALLER, 'GetCellularNumber'], OCEAN,
                            stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         started = Path(f'/proc/{shell.pid}/stat').read_text().rsplit(')', 1)[1].split()[19]
-        record = self.root / 'run/openwave/ocean.pid.identity'
+        record = self.root / 'run/openwave/shell.pid.identity'
         record.write_text(f'{shell.pid} {OCEAN} {started}\n')
         record.chmod(0o644)
         self.assertEqual(shell.communicate('\n', timeout=15)[0].strip(), 'ok +10000000000')

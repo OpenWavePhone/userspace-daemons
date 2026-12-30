@@ -5,6 +5,6 @@
   "supported": true,
   "permanent": true,
   "queriers": [
-    { "service": "org.openwave.Shell", "pidfile": "/run/openwave/ocean.pid", "scope": "user" }
+    { "service": "org.openwave.Shell", "pidfile": "/run/openwave/shell.pid", "scope": "user" }
   ]
 }

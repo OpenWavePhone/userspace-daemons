@@ -1078,9 +1078,9 @@ static void method_call(GDBusConnection *bus, const char *sender, const char *ob
             && (service->test_mode || ocean) && uid == backend_uid
             && (service->test_mode
                 ? ((executable = executable_for_pid(pid)) && g_str_equal(executable, service->backend_executable))
-                : openwave_supervised_process_uid(uid, pid, "/run/openwave/ocean.pid", backend_uid));
+                : openwave_current_shell(uid, pid));
         g_free(executable);
-        if (!okay) { fail(call, "Unauthorized", "Only Ocean may provide the file chooser."); return; }
+        if (!okay) { fail(call, "Unauthorized", "Only the current shell may provide the file chooser."); return; }
         if (service->backend_sender && !g_str_equal(sender, service->backend_sender)) {
             fail(call, "Busy", "A file chooser backend is already registered."); return;
         }

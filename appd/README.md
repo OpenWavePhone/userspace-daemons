@@ -182,12 +182,25 @@ Without cgroup v2, only trusted components may launch; regular apps are not star
 executable and start time for verified fallback recovery. Leaders also receive a
 parent-death signal.
 
-Ocean registration verifies bus UID/PID, `/run/openwave/ocean.pid` and its
-executable. Launch remains disabled until Ocean announces readiness and its
-owned Wayland socket exists. If Ocean disappears, appd disables launch, drops
-handoffs and shuts down app groups: old Wayland connections cannot be adopted by
-a replacement compositor. Ocean then re-registers/reconciles state and launches
-fresh instances, avoiding invisible orphaned processes or duplicate ownership.
+appd works with whichever shell the system started. identityd keeps that shell's
+PID in `/run/openwave/shell.pid.identity`, and only one shell can hold the record
+at a time. Ocean is built in. Another shell brings a root-owned file,
+`/etc/openwave/identity.d/NAME.identity`, with `record=shell.pid`, its unit, its
+program, `uid` and `scope`, and calls `openwave-register-service-identity NAME`
+in its unit the way `openwave-ocean.service` does.
+
+A shell doesn't have to know about appd. The session is ready when the current
+shell answers on its Wayland socket, and a launch then starts the app right away.
+Ocean uses `RegisterShell` and `SetSessionReady` as well: appd then sends it
+`LaunchRequested` first and starts the app on `CommitLaunch`, so that Ocean can
+show its opening animation.
+
+`openwave-launch APPLICATION_ID` may be run by any program of the user's session,
+such as another shell or a terminal. Apps with an account of their own can't use
+it that way; they are recognised as the app they are.
+
+If the shell disappears, appd disables launch, drops handoffs and shuts down app
+groups: old Wayland connections cannot be adopted by a replacement shell.
 
 ## Trust boundary
 

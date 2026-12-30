@@ -71,7 +71,6 @@ gboolean appd_configuration(Manager *m, const char *path, GError **error)
     m->desktop = desktop_paths_new(m->home, m->uid, m->gid, "OpenWave", NULL, NULL, language ? language : getenv("LANG"));
     g_free(language);
     m->state_dir = g_strdup("/run/openwave/appd");
-    m->launcher_exe = g_strdup("/System/Applications/com.openwave.shell/bin/ocean-launcher");
     g_key_file_unref(config);
     return TRUE;
 }

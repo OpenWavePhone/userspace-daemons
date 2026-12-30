@@ -15,6 +15,9 @@ class IdentityRegistrarTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         base = Path(self.temp.name)
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        self.elsewhere = Path(outside.name)
         self.runtime = base / 'run'
         self.proc = base / 'proc'
         self.runtime.mkdir(mode=0o755)
@@ -29,7 +32,8 @@ class IdentityRegistrarTest(unittest.TestCase):
                    f'-DOPENWAVE_ROOT_SERVICE_UID={UID}', f'-DOPENWAVE_OCEAN_UID={UID}',
                    f'-DOPENWAVE_CLIENT_EXECUTABLE="{self.client}"',
                    f'-DOPENWAVE_IDLE_MILLISECONDS=3000', f'-DOPENWAVE_SERVICES_DIR="{base}"',
-                   f'-DOPENWAVE_IDENTITY_DIR="{base}/identity.d"']
+                   f'-DOPENWAVE_IDENTITY_DIR="{base}/identity.d"', f'-DOPENWAVE_PROGRAMS_DIR="{self.elsewhere}/usr"',
+                   f'-DOPENWAVE_OCEAN_EXECUTABLE="{base}/ocean-launcher"']
         self.server = base / 'openwave-identityd'
         subprocess.run(['cc', '-Wall', '-Werror', *defines, '-o', str(self.server), str(SOURCE / 'identityd.c'),
                         str(SOURCE / 'services.c')], check=True)
@@ -137,6 +141,61 @@ class IdentityRegistrarTest(unittest.TestCase):
                 executable = self.dropin(**kwargs)
                 self.assertNotEqual(self.run_client(['half'], cgroup='/system.slice/com.openwave.half.service', service_exe=executable), 0)
                 self.assertFalse((self.runtime / 'half.pid.identity').exists())
+
+    OCEAN = '/system.slice/openwave-ocean.service'
+    OTHER = '/system.slice/other-shell.service'
+
+    def shells(self):
+        ocean = Path(self.temp.name) / 'ocean-launcher'
+        ocean.write_text('')
+        other = self.elsewhere / 'usr/bin/other-shell'
+        other.parent.mkdir(parents=True, exist_ok=True)
+        other.write_text('')
+        self.dropin('other', record='shell.pid', unit='other-shell.service', executable=str(other))
+        return ocean, other, self.runtime / 'shell.pid.identity'
+
+    def test_ocean_and_another_shell_use_the_same_record(self):
+        ocean, other, record = self.shells()
+        for name, unit, program in ('ocean', self.OCEAN, ocean), ('other', self.OTHER, other):
+            with self.subTest(name):
+                self.assertEqual(self.run_client([name], cgroup=unit, service_exe=program), 0)
+                self.assertEqual(record.read_text().split(), [str(self.service_pid), str(UID), '777'])
+                self.assertEqual(self.run_client(['--invalidate', name], cgroup=unit, service_exe=program), 0)
+                self.assertFalse(record.exists())
+
+    def test_a_second_shell_waits_for_the_first(self):
+        ocean, other, record = self.shells()
+        self.assertEqual(self.run_client(['ocean'], cgroup=self.OCEAN, service_exe=ocean), 0)
+        first = record.read_text()
+        self.service_pid = 40002
+        for arguments in ['other'], ['--invalidate', 'other']:
+            with self.subTest(arguments):
+                self.assertNotEqual(self.run_client(arguments, cgroup=self.OTHER, service_exe=other), 0)
+                self.assertEqual(record.read_text(), first)
+        (self.proc / '40001' / 'stat').unlink()
+        self.assertEqual(self.run_client(['other'], cgroup=self.OTHER, service_exe=other), 0)
+        self.assertEqual(record.read_text().split()[0], '40002')
+
+    def test_a_shell_that_starts_again_replaces_its_own_record(self):
+        ocean, _, record = self.shells()
+        self.assertEqual(self.run_client(['ocean'], cgroup=self.OCEAN, service_exe=ocean), 0)
+        self.service_pid = 40002
+        self.assertEqual(self.run_client(['ocean'], cgroup=self.OCEAN, service_exe=ocean), 0)
+        self.assertEqual(record.read_text().split()[0], '40002')
+
+    def test_only_a_shell_may_live_with_the_ordinary_programs(self):
+        _, other, record = self.shells()
+        self.dropin('other', executable=str(other))
+        self.assertNotEqual(self.run_client(['other'], cgroup='/system.slice/com.openwave.other.service', service_exe=other), 0)
+        self.assertFalse((self.runtime / 'other.pid.identity').exists())
+        elsewhere = self.elsewhere / 'home' / 'other-shell'
+        elsewhere.parent.mkdir()
+        elsewhere.write_text('')
+        for program in elsewhere, self.elsewhere / 'usr/../home/other-shell':
+            with self.subTest(str(program)):
+                self.dropin('other', record='shell.pid', unit='other-shell.service', executable=str(program))
+                self.assertNotEqual(self.run_client(['other'], cgroup=self.OTHER, service_exe=program), 0)
+        self.assertFalse(record.exists())
 
     def test_a_drop_in_cannot_replace_a_built_in_service(self):
         executable = self.dropin('promptd')

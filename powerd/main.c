@@ -35,7 +35,7 @@ static gboolean trusted_client(GDBusConnection *bus, const char *sender, guint *
     struct passwd *ocean = getpwnam("ocean");
     gboolean okay = ocean && g_variant_lookup(fields, "UnixUserID", "u", &uid)
         && g_variant_lookup(fields, "ProcessID", "u", pid)
-        && openwave_supervised_process_uid(uid, *pid, "/run/openwave/ocean.pid", ocean->pw_uid);
+        && openwave_current_shell(uid, *pid);
     if (!okay && ocean && uid == ocean->pw_uid) {
         GVariant *identity = openwave_resolve_caller(bus, sender, NULL);
         const char *id = NULL;
@@ -60,14 +60,14 @@ static void method(GDBusConnection *bus, const char *sender, const char *path,
     guint pid = 0;
     if (!trusted_client(bus, sender, &pid)) {
         g_dbus_method_invocation_return_dbus_error(call, BUS ".Unauthorized",
-            "Only the supervised Ocean shell or managed Settings leader may request system power actions."); return;
+            "Only the current shell or managed Settings leader may request system power actions."); return;
     }
     const char *command = !strcmp(name, "PowerOff") || !strcmp(name, "Reboot") ? name : NULL;
     if (!command || pending) {
         g_dbus_method_invocation_return_dbus_error(call, BUS ".Unavailable",
             "A power action is already pending or unsupported."); return;
     }
-    g_print("POWER_ACTION submitting action=%s ocean_pid=%u\n", command, pid);
+    g_print("POWER_ACTION submitting action=%s caller_pid=%u\n", command, pid);
     fflush(stdout);
     GError *failure = NULL;
     if (request_power_action(bus, command, &failure)) {
@@ -77,7 +77,7 @@ static void method(GDBusConnection *bus, const char *sender, const char *path,
             "The system manager did not accept the power request."); return;
     }
     pending = TRUE;
-    g_print("POWER_ACTION accepted action=%s ocean_pid=%u\n", command, pid);
+    g_print("POWER_ACTION accepted action=%s caller_pid=%u\n", command, pid);
     fflush(stdout);
     g_dbus_method_invocation_return_value(call, NULL);
     g_dbus_connection_flush_sync(bus, NULL, NULL);

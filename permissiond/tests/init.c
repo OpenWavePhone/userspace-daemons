@@ -15,7 +15,7 @@ static void shutdown_test(void)
 {
     kill(supervisor, SIGSTOP);
     stop_service("/run/openwave/appd.pid"); sleep(4);
-    stop_service("/run/openwave/ocean.pid"); sleep(1);
+    stop_service("/run/openwave/shell.pid"); sleep(1);
     fflush(stdout); sync(); reboot(RB_POWER_OFF);
 }
 int main(void)

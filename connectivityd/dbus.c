@@ -27,7 +27,7 @@ static gboolean authorized_control(GDBusConnection *bus, const char *sender, con
          || g_str_equal(method, "SetBluetoothEnabled")
          || g_str_equal(method, "GetCellularNumber")
          || g_str_equal(method, "SetCellularEnabled"))
-        && openwave_supervised_process_uid(uid, pid, "/run/openwave/ocean.pid", ocean->pw_uid))
+        && openwave_current_shell(uid, pid))
         return TRUE;
     GVariant *identity = openwave_resolve_caller(bus, sender, NULL);
     const char *app = NULL;
@@ -51,7 +51,7 @@ static void handle_method(GDBusConnection *connection, const char *sender,
         && !g_str_equal(method, "ListBluetoothDevices")
         && !authorized_control(connection, sender, method)) {
         return_error(invocation, BUS_NAME ".Unauthorized",
-            "Only managed Settings or supervised Ocean controls may change connectivity.");
+            "Only managed Settings or the current shell may change connectivity.");
         return;
     }
     if (g_str_equal(method, "GetState")) {

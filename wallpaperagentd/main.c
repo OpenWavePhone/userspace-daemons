@@ -11,7 +11,6 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <pwd.h>
 
 #define BUS_NAME "org.openwave.Wallpaper"
 #define OBJECT_PATH "/org/openwave/Wallpaper"
@@ -60,11 +59,8 @@ static gboolean caller_uid(Service *service, const char *sender, guint *uid)
     return TRUE;
 }
 
-static gboolean supervised_ocean(Service *service, const char *sender, guint uid)
+static gboolean from_shell(Service *service, const char *sender, guint uid)
 {
-    struct passwd *ocean = getpwnam("ocean");
-    if (!ocean || uid != ocean->pw_uid) return FALSE;
-    uid_t ocean_uid = ocean->pw_uid;
     GVariant *reply = g_dbus_connection_call_sync(service->bus,
         "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
         "GetConnectionCredentials", g_variant_new("(s)", sender),
@@ -74,7 +70,7 @@ static gboolean supervised_ocean(Service *service, const char *sender, guint uid
     guint pid = 0, credential_uid = 0;
     gboolean okay = g_variant_lookup(fields, "UnixUserID", "u", &credential_uid)
         && credential_uid == uid && g_variant_lookup(fields, "ProcessID", "u", &pid)
-        && openwave_supervised_process_uid(uid, pid, "/run/openwave/ocean.pid", ocean_uid);
+        && openwave_current_shell(uid, pid);
     g_variant_unref(fields); g_variant_unref(reply);
     return okay;
 }
@@ -87,9 +83,9 @@ static gboolean settings_identity(GVariant *identity)
         && g_variant_lookup(identity, "trusted", "b", &trusted) && trusted;
 }
 
-static gboolean appearance_caller(gboolean ocean, GVariant *identity)
+static gboolean appearance_caller(gboolean shell, GVariant *identity)
 {
-    return ocean || settings_identity(identity);
+    return shell || settings_identity(identity);
 }
 
 static gboolean valid_appearance_id(const char *id)
@@ -844,9 +840,9 @@ static void method_call(GDBusConnection *connection, const char *sender,
         return;
     }
     if (!strcmp(service->root, "/") && uid) {
-        gboolean ocean = supervised_ocean(service, sender, uid);
-        GVariant *identity = ocean ? NULL : openwave_resolve_caller(service->bus, sender, NULL);
-        if (!ocean && (!identity || !g_variant_lookup(identity, "userId", "u", &uid))) {
+        gboolean shell = from_shell(service, sender, uid);
+        GVariant *identity = shell ? NULL : openwave_resolve_caller(service->bus, sender, NULL);
+        if (!shell && (!identity || !g_variant_lookup(identity, "userId", "u", &uid))) {
             if (identity) g_variant_unref(identity);
             g_dbus_method_invocation_return_dbus_error(invocation, BUS_NAME ".Unauthorized", "Application identity is unavailable"); return;
         }
@@ -872,7 +868,7 @@ static void method_call(GDBusConnection *connection, const char *sender,
             }
         }
         if (!strcmp(method, "ApplyAppearance")) {
-            if (!appearance_caller(ocean, identity)) {
+            if (!appearance_caller(shell, identity)) {
                 if (identity) g_variant_unref(identity);
                 g_dbus_method_invocation_return_dbus_error(invocation, BUS_NAME ".Unauthorized",
                     "Only the shell or the managed Settings application may apply an appearance"); return;

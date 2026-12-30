@@ -90,13 +90,13 @@ struct Manager {
     GPtrArray *instances;
     char *renderer;
     guint renderer_pid;
+    guint shell_pid; /* a shell that runs without registering */
     uid_t uid;
     gid_t gid;
     char *user;
     char *home;
     char *runtime;
     char *state_dir;
-    char *launcher_exe;
     char *cgroup_root;
     guint shutdown_ms;
     guint pids_max;
@@ -153,6 +153,7 @@ gboolean appd_launch_file(Manager *manager, App *app, const char *path, GError *
 void appd_activate(Manager *manager, Instance *instance, char **arguments);
 void appd_terminate(Manager *manager, App *app);
 void appd_renderer_lost(Manager *manager);
+gboolean appd_session_update(gpointer manager);
 void appd_stop_all(Manager *manager);
 void appd_recover(Manager *manager);
 gboolean appd_watch_children(Manager *manager, GError **error);

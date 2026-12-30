@@ -41,34 +41,14 @@ static void failure(GDBusMethodInvocation *call, const char *message)
     g_warning("appd: method=%s rejected: %s", g_dbus_method_invocation_get_method_name(call), message);
     g_dbus_method_invocation_return_dbus_error(call, "org.openwave.Applications.Error", message);
 }
-static gboolean trusted_renderer(Manager *m, guint uid, guint pid)
-{
-    char *path = g_strdup_printf("/proc/%u/exe", pid);
-    char *exe = g_file_read_link(path, NULL); g_free(path);
-    gboolean okay = openwave_supervised_process_uid(uid, pid, "/run/openwave/ocean.pid", m->uid)
-        && g_strcmp0(exe, m->launcher_exe) == 0;
-    if (!okay) g_warning("appd: renderer authentication rejected uid=%u pid=%u executable=%s (supervisor proof or executable mismatch)",
-        uid, pid, exe ? exe : "unreadable");
-    g_free(exe); return okay;
-}
-static guint parent_process(guint pid)
-{
-    char *path = g_strdup_printf("/proc/%u/stat", pid), *contents = NULL;
-    g_file_get_contents(path, &contents, NULL, NULL); g_free(path);
-    const char *end = contents ? strrchr(contents, ')') : NULL;
-    guint parent = 0;
-    if (!end || sscanf(end + 1, " %*c %u", &parent) != 1) parent = 0;
-    g_free(contents); return parent;
-}
-static gboolean shell_launch(Manager *m, guint uid, guint pid, const char *member)
+/* openwave-launch is for the user's own session: shells, terminals and scripts. Applications have accounts of their own. */
+static gboolean session_launch(Manager *m, guint uid, guint pid, const char *member)
 {
     if (uid != m->uid || strcmp(member, "Launch")) return FALSE;
     char *path = g_strdup_printf("/proc/%u/exe", pid);
     char *exe = g_file_read_link(path, NULL); g_free(path);
     gboolean launcher = !g_strcmp0(exe, "/System/Services/openwave-launch");
-    g_free(exe);
-    guint parent = launcher ? parent_process(pid) : 0;
-    return parent > 1 && trusted_renderer(m, uid, parent);
+    g_free(exe); return launcher;
 }
 static void method(GDBusConnection *connection, const char *sender, const char *path,
     const char *interface, const char *member, GVariant *parameters, GDBusMethodInvocation *call, gpointer data);
@@ -81,6 +61,8 @@ typedef struct {
     GVariant *parameters;
     GDBusMethodInvocation *call;
 } LibraryGate;
+
+static void start_now(Manager *m, const char *ticket, GDBusMethodInvocation *call);
 
 static void library_decided(GObject *source, GAsyncResult *result, gpointer data)
 {
@@ -99,15 +81,17 @@ static void library_decided(GObject *source, GAsyncResult *result, gpointer data
     }
     if (reply) g_variant_unref(reply);
     appd_trace_context(gate->manager, gate->launch_id, gate->launch_requested);
-    method(gate->connection, gate->sender, gate->path, gate->interface, gate->member, gate->parameters, gate->call, gate->manager);
+    if (gate->call) method(gate->connection, gate->sender, gate->path, gate->interface, gate->member, gate->parameters, gate->call, gate->manager);
+    else start_now(gate->manager, gate->ticket, NULL);
     appd_trace_context(gate->manager, NULL, 0);
     app = appd_lookup(gate->manager, gate->app_id);
     if (app) { app->library_decided = FALSE; app->library_granted = FALSE; }
-    g_object_unref(gate->connection); g_object_unref(gate->call); g_variant_unref(gate->parameters);
+    g_clear_object(&gate->connection); g_clear_object(&gate->call); g_clear_pointer(&gate->parameters, g_variant_unref);
     g_free(gate->app_id); g_free(gate->sender); g_free(gate->path); g_free(gate->interface); g_free(gate->member); g_free(gate->ticket);
     g_free(gate->launch_id); g_free(gate);
 }
 
+/* Without a call it is appd itself that starts the application, and it goes on with start_now. */
 static gboolean library_gate(Manager *m, App *app, const char *ticket, GDBusConnection *connection, const char *sender, const char *path,
     const char *interface, const char *member, GVariant *parameters, GDBusMethodInvocation *call)
 {
@@ -118,7 +102,7 @@ static gboolean library_gate(Manager *m, App *app, const char *ticket, GDBusConn
     LibraryGate *gate = g_new0(LibraryGate, 1);
     gate->manager = m; gate->app_id = g_strdup(app->id); gate->sender = g_strdup(sender); gate->path = g_strdup(path);
     gate->interface = g_strdup(interface); gate->member = g_strdup(member); gate->ticket = g_strdup(ticket);
-    gate->connection = g_object_ref(connection); gate->parameters = g_variant_ref(parameters); gate->call = g_object_ref(call);
+    if (call) { gate->connection = g_object_ref(connection); gate->parameters = g_variant_ref(parameters); gate->call = g_object_ref(call); }
     gate->launch_id = g_strdup(ticket ? ticket : m->launch_id); gate->launch_requested = m->launch_requested;
     gate->asked = g_get_monotonic_time();
     appd_trace(1, "app.launch.gate", gate->launch_id, app->id, "permission", "asking", 0, 0, "Asking for library access");
@@ -145,6 +129,91 @@ static void cancel_pending(Manager *m, const char *id)
     }
 }
 
+static gboolean start_pending(Manager *m, const char *ticket, Pending *p, guint *process, GError **error)
+{
+    App *app = appd_lookup(m, p->app_id);
+    gboolean launched = FALSE; GError *failed = NULL;
+    if (app && p->file_call) {
+        GVariant *resolved = appd_resolve_file(m, p->arguments[0], &failed);
+        if (resolved) {
+            const char *type; g_variant_get_child(resolved, 0, "&s", &type);
+            if (strcmp(type, p->file_type) || !appd_handler_valid(m, type, app->id))
+                g_set_error_literal(&failed, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "File type or handler changed before opening");
+            else launched = appd_launch_file(m, app, p->arguments[0], &failed);
+            g_variant_ref_sink(resolved); g_variant_unref(resolved);
+        }
+    } else if (app && app->android && p->screen) {
+        launched = appd_android_open_screen(m, app, p->screen, &failed);
+    } else if (app && app->android) {
+        launched = p->arguments && p->arguments[0] ? appd_android_launch_uri(m, app, p->arguments[0], &failed)
+                                                   : appd_android_launch(m, app, &failed);
+    } else if (app) launched = appd_launch(m, app, p->arguments, &failed);
+    if (!launched && !failed)
+        g_set_error_literal(&failed, G_IO_ERROR, G_IO_ERROR_FAILED, app ? "Launch failed" : "Application is no longer installed");
+    if (app && app->android)
+        appd_trace(launched ? 1 : 4, launched ? "app.launch.android" : "app.launch.failed", ticket, app->id, "android",
+            launched ? "started" : "failed", p->requested, 0, launched ? "Android activity requested" : failed->message);
+    else if (!launched)
+        appd_trace(4, "app.launch.failed", ticket, p->app_id, "launch", "failed", p->requested, 0, failed->message);
+    if (!launched) { pending_reply(p, failed->message); g_propagate_error(error, failed); return FALSE; }
+    if (p->file_call) {
+        if (p->always && !appd_set_file_default(m, p->file_type, app->id, &failed)) {
+            pending_reply(p, failed ? failed->message : "Opened once, but the default could not be saved"); g_clear_error(&failed);
+        } else pending_reply(p, NULL);
+    }
+    Instance *instance = app->android ? NULL : appd_instance(m, appd_launch_target(m, app));
+    *process = instance ? instance->pid : 0;
+    return TRUE;
+}
+
+/* No shell has registered, so there is no opening animation to wait for. */
+static void start_now(Manager *m, const char *ticket, GDBusMethodInvocation *call)
+{
+    Pending *p = g_hash_table_lookup(m->pending, ticket);
+    if (!p) return;
+    g_autofree char *id = g_strdup(ticket);
+    App *app = appd_lookup(m, p->app_id);
+    guint process = 0; GError *error = NULL;
+    appd_trace_context(m, id, p->requested);
+    if (library_gate(m, app ? appd_launch_target(m, app) : NULL, id, NULL, NULL, NULL, NULL, NULL, NULL, NULL)) {
+        if (call) g_dbus_method_invocation_return_value(call, g_variant_new("(u)", 0));
+        appd_trace_context(m, NULL, 0); return;
+    }
+    if (start_pending(m, id, p, &process, &error)) {
+        if (call) g_dbus_method_invocation_return_value(call, g_variant_new("(u)", process));
+    } else {
+        appd_emit(m, "OperationFailed", g_variant_new("(ss)", p->app_id, error->message));
+        if (call) failure(call, error->message);
+        g_clear_error(&error);
+    }
+    appd_trace_context(m, NULL, 0);
+    g_hash_table_remove(m->pending, id);
+}
+
+/* A registered shell shows one opening at a time. Without one, only the same application has to wait for itself. */
+static gboolean launch_busy(Manager *m, const char *id)
+{
+    if (m->renderer) return g_hash_table_size(m->pending) > 0;
+    GHashTableIter iter; gpointer value;
+    g_hash_table_iter_init(&iter, m->pending);
+    while (g_hash_table_iter_next(&iter, NULL, &value))
+        if (!strcmp(((Pending *)value)->app_id, id)) return TRUE;
+    return FALSE;
+}
+
+static void request_launch(Manager *m, Pending *p, const char *status, const char *message, GDBusMethodInvocation *call)
+{
+    char *ticket = g_uuid_string_random();
+    p->created = g_get_monotonic_time(); p->requested = p->created;
+    g_hash_table_insert(m->pending, ticket, p);
+    appd_trace(1, "app.launch.request", ticket, p->app_id, m->renderer ? "handoff" : "request", status, 0, 0, message);
+    if (!m->renderer) { start_now(m, ticket, call); return; }
+    const char *const none[] = {NULL};
+    g_dbus_connection_emit_signal(m->bus, m->renderer, APPD_PATH, APPD_INTERFACE, "LaunchRequested",
+        g_variant_new("(ss^as)", ticket, p->app_id, p->arguments ? (const char *const *)p->arguments : none), NULL);
+    if (call) g_dbus_method_invocation_return_value(call, g_variant_new("(u)", 0));
+}
+
 static void open_android_settings(Manager *m, const char *id, const char *page, GDBusMethodInvocation *call)
 {
     App *app = appd_lookup(m, id);
@@ -152,19 +221,13 @@ static void open_android_settings(Manager *m, const char *id, const char *page, 
     if (strcmp(page, "settings") && strcmp(page, "permissions")) { failure(call, "Unknown Android settings page"); return; }
     App *target = appd_lookup(m, APPD_ANDROID_PREFIX "com.android.settings");
     if (!target) { failure(call, "Android Settings is not available. Start Android once and try again."); return; }
-    if (!m->ready || m->quitting || !m->renderer) { failure(call, "The Wayland session is not ready"); return; }
-    if (g_hash_table_size(m->pending)) { failure(call, "An application launch handoff is already pending"); return; }
-    char *ticket = g_uuid_string_random();
+    if (!m->ready || m->quitting) { failure(call, "The Wayland session is not ready"); return; }
+    if (launch_busy(m, target->id)) { failure(call, "An application launch handoff is already pending"); return; }
     Pending *p = g_new0(Pending, 1);
     p->app_id = g_strdup(target->id);
     p->screen = !strcmp(page, "settings") ? g_strdup("settings") : g_strconcat("app/", app->package, NULL);
-    p->created = g_get_monotonic_time(); p->requested = p->created;
-    g_hash_table_insert(m->pending, ticket, p);
-    appd_trace(1, "app.launch.request", ticket, target->id, "handoff", "requested", 0, 0, "Android settings requested");
-    const char *const none[] = {NULL};
-    g_dbus_connection_emit_signal(m->bus, m->renderer, APPD_PATH, APPD_INTERFACE, "LaunchRequested",
-        g_variant_new("(ss^as)", ticket, target->id, none), NULL);
     g_dbus_method_invocation_return_value(call, NULL);
+    request_launch(m, p, "requested", "Android settings requested", NULL);
 }
 
 static void method(GDBusConnection *connection, const char *sender, const char *path,
@@ -178,7 +241,7 @@ static void method(GDBusConnection *connection, const char *sender, const char *
     Instance *caller = appd_caller(m, uid, pid);
     if (!strcmp(member, "UninstallWebApp") || !strcmp(member, "UninstallApplication")) {
         const char *id; g_variant_get(parameters, "(&s)", &id);
-        appd_uninstall_application(m, caller, pid, trusted_renderer(m, uid, pid), id, call); return;
+        appd_uninstall_application(m, caller, pid, openwave_current_shell(uid, pid), id, call); return;
     }
     if (!strcmp(member, "UpdateWebAppIcon")) {
         GVariant *bytes; gsize size; GError *error = NULL;
@@ -202,7 +265,7 @@ static void method(GDBusConnection *connection, const char *sender, const char *
         else { failure(call, error ? error->message : "Could not create web app"); g_clear_error(&error); }
         return;
     }
-    gboolean privileged = openwave_supervised_process_uid(uid, pid, "/run/openwave/ocean.pid", m->uid)
+    gboolean privileged = openwave_current_shell(uid, pid)
         || openwave_supervised_process(uid, pid, "/run/openwave/permissiond.pid");
     if (!strcmp(member, "ResolveCaller") || !strcmp(member, "ResolveProcess") || !strcmp(member, "GetOwnIdentity")) {
         guint target_uid = uid, target_pid = pid;
@@ -241,7 +304,7 @@ static void method(GDBusConnection *connection, const char *sender, const char *
         if (app && !appd_trusted_app(app)) appd_revoke(m, app);
         g_dbus_method_invocation_return_value(call, NULL); return;
     }
-    if (!caller && !privileged && uid != 0 && !shell_launch(m, uid, pid, member)) { failure(call, "A managed application or privileged system process is required"); return; }
+    if (!caller && !privileged && uid != 0 && !session_launch(m, uid, pid, member)) { failure(call, "A managed application or privileged system process is required"); return; }
     gboolean renderer = m->renderer && !strcmp(m->renderer, sender) && pid == m->renderer_pid;
     gboolean association_editor = caller && uid == m->uid
         && (!strcmp(caller->app->id, "com.openwave.settings") || !strcmp(caller->app->id, "com.openwave.files"))
@@ -279,19 +342,14 @@ static void method(GDBusConnection *connection, const char *sender, const char *
         App *app = g_hash_table_lookup(m->apps, handler);
         if (!app || !appd_handler_valid(m, type, handler))
             failure(call, "No compatible application selected; package installation requires its separate authorization interface");
-        else if (!m->ready || m->quitting || !m->renderer || g_hash_table_size(m->pending))
+        else if (!m->ready || m->quitting || launch_busy(m, handler))
             failure(call, "The visual launch service is not ready or is busy");
         else {
-            char *ticket = g_uuid_string_random();
             Pending *p = g_new0(Pending, 1);
             p->app_id = g_strdup(handler); p->arguments = g_new0(char *, 2); p->arguments[0] = g_strdup(file);
-            p->created = g_get_monotonic_time(); p->always = always; p->file_type = g_strdup(type);
-            p->requested = p->created;
+            p->always = always; p->file_type = g_strdup(type);
             p->file_call = g_object_ref(call);
-            g_hash_table_insert(m->pending, ticket, p);
-            appd_trace(1, "app.launch.request", ticket, handler, "handoff", "file", 0, 0, "File open requested");
-            g_dbus_connection_emit_signal(m->bus, m->renderer, APPD_PATH, APPD_INTERFACE, "LaunchRequested",
-                g_variant_new("(ss^as)", ticket, handler, p->arguments), NULL);
+            request_launch(m, p, "file", "File open requested", NULL);
         }
         g_variant_unref(ids); g_variant_unref(resolved); return;
     }
@@ -382,9 +440,9 @@ static void method(GDBusConnection *connection, const char *sender, const char *
         g_dbus_method_invocation_return_value(call, NULL); return;
     }
     if (!strcmp(member, "RegisterShell")) {
-        if (!trusted_renderer(m, uid, pid)) { failure(call, "The supervised Ocean compositor is required"); return; }
+        if (!openwave_current_shell(uid, pid)) { failure(call, "Only the current shell may register"); return; }
         if (m->renderer && !renderer) appd_renderer_lost(m);
-        if (!m->renderer) m->renderer = g_strdup(sender);
+        if (!m->renderer) { m->renderer = g_strdup(sender); m->shell_pid = 0; m->ready = FALSE; }
         m->renderer_pid = pid;
         g_message("appd: renderer authenticated sender=%s uid=%u pid=%u", sender, uid, pid);
         g_dbus_method_invocation_return_value(call, NULL); return;
@@ -451,7 +509,7 @@ static void method(GDBusConnection *connection, const char *sender, const char *
         Pending *p = g_hash_table_lookup(m->pending, ticket);
         if (!p) { failure(call, "This launch request has expired"); return; }
         App *app = appd_lookup(m, p->app_id);
-        GError *error = NULL; guint process = 0;
+        guint process = 0;
         gboolean redispatched = m->launch_id && !strcmp(m->launch_id, ticket);
         if (!redispatched) {
             if (!strcmp(member, "CommitLaunch"))
@@ -463,40 +521,12 @@ static void method(GDBusConnection *connection, const char *sender, const char *
             appd_trace_context(m, NULL, 0); return;
         }
         if (!strcmp(member, "CommitLaunch")) {
-            gboolean launched = FALSE;
-            if (app && p->file_call) {
-                GVariant *resolved = appd_resolve_file(m, p->arguments[0], &error);
-                if (resolved) {
-                    const char *type; g_variant_get_child(resolved, 0, "&s", &type);
-                    if (strcmp(type, p->file_type) || !appd_handler_valid(m, type, app->id))
-                        g_set_error_literal(&error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "File type or handler changed before opening");
-                    else launched = appd_launch_file(m, app, p->arguments[0], &error);
-                    g_variant_ref_sink(resolved); g_variant_unref(resolved);
-                }
-            } else if (app && app->android && p->screen) {
-                launched = appd_android_open_screen(m, app, p->screen, &error);
-            } else if (app && app->android) {
-                launched = p->arguments && p->arguments[0] ? appd_android_launch_uri(m, app, p->arguments[0], &error)
-                                                           : appd_android_launch(m, app, &error);
-            } else if (app) launched = appd_launch(m, app, p->arguments, &error);
-            if (app && app->android)
-                appd_trace(launched ? 1 : 4, launched ? "app.launch.android" : "app.launch.failed", ticket, app->id, "android",
-                    launched ? "started" : "failed", p->requested, 0, launched ? "Android activity requested" : error ? error->message : "Launch failed");
-            else if (!launched)
-                appd_trace(4, "app.launch.failed", ticket, p->app_id, "launch", "failed", p->requested, 0,
-                    error ? error->message : "Application is no longer installed");
-            if (!launched) {
-                pending_reply(p, error ? error->message : "Application is no longer installed");
-                failure(call, error ? error->message : "Application is no longer installed"); g_clear_error(&error);
+            GError *error = NULL;
+            if (!start_pending(m, ticket, p, &process, &error)) {
+                failure(call, error->message); g_clear_error(&error);
                 appd_trace_context(m, NULL, 0);
                 g_hash_table_remove(m->pending, ticket); return;
             }
-            if (p->file_call) {
-                if (p->always && !appd_set_file_default(m, p->file_type, app->id, &error)) {
-                    pending_reply(p, error ? error->message : "Opened once, but the default could not be saved"); g_clear_error(&error);
-                } else pending_reply(p, NULL);
-            }
-            Instance *instance = app->android ? NULL : appd_instance(m, appd_launch_target(m, app)); process = instance ? instance->pid : 0;
         }
         appd_trace_context(m, NULL, 0);
         g_hash_table_remove(m->pending, ticket);
@@ -558,17 +588,11 @@ static void method(GDBusConnection *connection, const char *sender, const char *
             }
             else { Instance *instance = appd_instance(m, appd_launch_target(m, app)); g_dbus_method_invocation_return_value(call, g_variant_new("(u)", instance ? instance->pid : 0)); }
             appd_trace_context(m, NULL, 0);
-        } else if (g_hash_table_size(m->pending)) {
+        } else if (launch_busy(m, id)) {
             failure(call, "An application launch handoff is already pending");
         } else {
-            char *ticket = g_uuid_string_random();
             Pending *p = g_new0(Pending, 1); p->app_id = g_strdup(id); p->arguments = g_strdupv(arguments);
-            p->created = g_get_monotonic_time(); p->requested = p->created;
-            g_hash_table_insert(m->pending, ticket, p);
-            appd_trace(1, "app.launch.request", ticket, id, "handoff", "requested", 0, 0, "Launch requested; waiting for the compositor");
-            g_dbus_connection_emit_signal(m->bus, m->renderer, APPD_PATH, APPD_INTERFACE, "LaunchRequested",
-                g_variant_new("(ss^as)", ticket, id, arguments), NULL);
-            g_dbus_method_invocation_return_value(call, g_variant_new("(u)", 0));
+            request_launch(m, p, "requested", m->renderer ? "Launch requested; waiting for the shell" : "Launch requested", call);
         }
     } else failure(call, "Unsupported application operation");
     g_strfreev(arguments);

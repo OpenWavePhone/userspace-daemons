@@ -336,10 +336,10 @@ int main(int argc, char **argv)
     rpc(client, "Launch", {"com.openwave.settings", QStringList{}});
     check(waitState(client, "com.openwave.settings", "Running"), "launch Settings"); delay(1000);
     const qint64 settings = info(client, "com.openwave.settings").value("pid").toUInt();
-    const qint64 ocean = pidfile("/run/openwave/ocean.pid");
+    const qint64 ocean = pidfile("/run/openwave/shell.pid");
     kill(ocean, SIGTERM);
-    for (int i = 0; i < 100 && (pidfile("/run/openwave/ocean.pid") == ocean || alive(settings)); ++i) delay(100);
-    check(!alive(settings) && pidfile("/run/openwave/ocean.pid") != ocean && pidfile("/run/openwave/appd.pid") == daemon,
+    for (int i = 0; i < 100 && (pidfile("/run/openwave/shell.pid") == ocean || alive(settings)); ++i) delay(100);
+    check(!alive(settings) && pidfile("/run/openwave/shell.pid") != ocean && pidfile("/run/openwave/appd.pid") == daemon,
         "Ocean restart reconciles applications without orphaning or duplicate ownership");
     delay(1500); rpc(client, "Launch", {"com.openwave.files", QStringList{}});
     check(waitState(client, "com.openwave.files", "Running") && info(client, "com.openwave.files").value("pid").toUInt() != files,

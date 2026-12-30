@@ -20,7 +20,7 @@ The sounds live in `/System/Sounds`:
 | `ui` | Ocean | Lock, unlock, screenshot and volume key |
 
 `audiod` only plays them. Phone's code decides when to ring and Ocean decides about the
-rest, through three methods that only Ocean and root may call:
+rest, through three methods that only the current shell and root may call:
 
 | Method | What it does |
 | --- | --- |
@@ -64,8 +64,9 @@ the PCM and control nodes and marks the card initialized for WirePlumber.
 
 PipeWire creates its session socket with group write permission.
 systemd starts `audiod` as `root:ocean` and restarts it after any exit so it
-reconnects after a server restart. The system bus and `audiod` authorize Ocean's
-`SetVolume` call using the session account and the shell's SELinux label.
+reconnects after a server restart. The system bus and `audiod` only let the
+current shell call `SetVolume`; the record that identityd keeps says which
+process that is.
 
 To check both device discovery and the selected output in the guest, run
 `gdbus call --system --dest org.openwave.Audio --object-path /org/openwave/Audio --method org.openwave.Audio1.GetState`

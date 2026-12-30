@@ -24,7 +24,7 @@ private slots:
         QVERIFY(loaded[0].supported);
         QVERIFY(loaded[0].definition.permanent);
         QCOMPARE(loaded[0].queriers[0].service, "org.openwave.Shell");
-        QCOMPARE(loaded[0].queriers[0].pidfile, "/run/openwave/ocean.pid");
+        QCOMPARE(loaded[0].queriers[0].pidfile, "/run/openwave/shell.pid");
         QVERIFY(loaded[0].queriers[0].session);
     }
     void registryWithoutProvidersNeverAuthorizesHardware() {

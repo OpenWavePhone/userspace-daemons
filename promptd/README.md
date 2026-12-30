@@ -137,8 +137,8 @@ requests with `renderer_lost`; a new shell starts with a clean queue.
 
 Only the registered shell connection may call `Next` and `Respond`. Registration
 uses D-Bus `GetConnectionCredentials` (`UnixUserID` and `ProcessID`), the
-supervisor's `/run/openwave/ocean.pid`, and `/proc/PID/exe` matching the installed
-shell. Client and renderer transport likewise verifies the daemon's credentials,
+record of the current shell that identityd keeps, `/run/openwave/shell.pid.identity`.
+Client and renderer transport likewise verifies the daemon's credentials,
 supervised PID and executable, and addresses its unique bus name. Caller IDs
 cannot be supplied as options: the daemon derives an optional application ID
 from installed desktop metadata and the verified executable. Ocean matches the

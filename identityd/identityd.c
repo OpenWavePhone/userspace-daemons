@@ -150,6 +150,19 @@ static int open_runtime_directory(void)
     return dirfd;
 }
 
+/* Two shells share one record, so the second one has to wait until the first has ended. */
+static int held_by_another_unit(const struct service_identity *service, const char *expected)
+{
+    char path[PATH_MAX], text[128], actual[PATH_MAX];
+    long pid;
+    unsigned uid;
+    unsigned long long ticks;
+    snprintf(path, sizeof(path), "%s/%s.identity", OPENWAVE_RUNTIME_DIR, service->record);
+    return read_file(path, text, sizeof(text)) > 0 && sscanf(text, "%ld %u %llu", &pid, &uid, &ticks) == 3
+        && pid > 1 && ticks && process_start((pid_t)pid) == ticks
+        && (process_cgroup((pid_t)pid, actual, sizeof(actual)) || strcmp(actual, expected));
+}
+
 static int write_identity(const struct service_identity *service, pid_t pid, unsigned long long ticks)
 {
     int dirfd = open_runtime_directory();
@@ -230,7 +243,8 @@ static int invalidate_identity(const struct service_identity *service)
 static int handle_register(const struct service_identity *service, const struct ucred *peer, pid_t claimed)
 {
     char expected[PATH_MAX], actual[PATH_MAX];
-    if (expected_cgroup(service, expected, sizeof(expected)) || !caller_in_unit(service, peer, expected)) return -1;
+    if (expected_cgroup(service, expected, sizeof(expected)) || !caller_in_unit(service, peer, expected)
+        || held_by_another_unit(service, expected)) return -1;
     unsigned long long ticks = process_start(claimed);
     if (!ticks || process_cgroup(claimed, actual, sizeof(actual)) || strcmp(actual, expected)
         || !process_has_uid(claimed, service->process_uid)
@@ -242,7 +256,8 @@ static int handle_register(const struct service_identity *service, const struct 
 static int handle_invalidate(const struct service_identity *service, const struct ucred *peer)
 {
     char expected[PATH_MAX];
-    if (expected_cgroup(service, expected, sizeof(expected)) || !caller_in_unit(service, peer, expected)) return -1;
+    if (expected_cgroup(service, expected, sizeof(expected)) || !caller_in_unit(service, peer, expected)
+        || held_by_another_unit(service, expected)) return -1;
     return invalidate_identity(service);
 }
 

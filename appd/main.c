@@ -50,6 +50,7 @@ int main(void)
     appd_android_start(&m);
     appd_recover(&m); appd_recover_uninstalls(&m); appd_registry_watch(&m);
     appd_publish_preferences(&m); g_timeout_add(500, appd_publish_preferences, &m);
+    g_timeout_add(500, appd_session_update, &m);
     char *ready = g_build_filename(m.state_dir, "ready", NULL);
     char *pid = g_strdup_printf("%d\n", getpid());
     if (!g_file_set_contents(ready, pid, -1, &error)) goto failure;

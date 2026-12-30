@@ -645,7 +645,7 @@ int main(int argc, char **argv)
     Service s = { .requests = g_queue_new(),
         .rates = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free),
         .renderer_executable = "/System/Applications/com.openwave.shell/bin/ocean-launcher",
-        .renderer_pidfile = "/run/openwave/ocean.pid" };
+        .renderer_pidfile = OPENWAVE_SHELL_PIDFILE };
 #ifdef PROMPTD_TESTING
     if (argc == 3) { s.renderer_executable = argv[1]; s.renderer_pidfile = argv[2]; }
     else if (argc != 1) return 2;

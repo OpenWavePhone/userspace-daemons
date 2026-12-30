@@ -16,7 +16,7 @@ const struct service_identity identity_services[] = {
     {"wallpaperagentd", "wallpaper.pid", "wallpaperagentd.service", OPENWAVE_SERVICES_DIR "/wallpaperagentd", OPENWAVE_OCEAN_UID, IDENTITY_USER},
     {"powerd", "powerd.pid", "powerd.service", OPENWAVE_SERVICES_DIR "/powerd", OPENWAVE_ROOT_SERVICE_UID, IDENTITY_SYSTEM},
     {"connectivityd", "connectivityd.pid", "connectivityd.service", OPENWAVE_SERVICES_DIR "/connectivityd", OPENWAVE_ROOT_SERVICE_UID, IDENTITY_SYSTEM},
-    {"ocean", "ocean.pid", "openwave-ocean.service", OPENWAVE_OCEAN_EXECUTABLE, OPENWAVE_OCEAN_UID, IDENTITY_SYSTEM},
+    {"ocean", OPENWAVE_SHELL_RECORD, "openwave-ocean.service", OPENWAVE_OCEAN_EXECUTABLE, OPENWAVE_OCEAN_UID, IDENTITY_SYSTEM},
     {"android", "android-agent.pid", "openwave-android.service", "/usr/libexec/openwave-android-agent", OPENWAVE_ROOT_SERVICE_UID, IDENTITY_SYSTEM},
 };
 
@@ -34,6 +34,8 @@ const size_t identity_service_count = sizeof(identity_services) / sizeof(identit
  *
  * The built-in table always wins, the directory and the file must be owned by the trust owner and
  * not writable by anyone else, and the executable must live below the service tree.
+ *
+ * Another shell than Ocean does the same with record=shell.pid. Its program may also live in /usr.
  */
 #define DROPIN_SLOTS 8
 #define DROPIN_FIELD 256
@@ -60,6 +62,12 @@ static int valid_name(const char *name, int allow_dot)
 static int owned_and_closed(const struct stat *info)
 {
     return info->st_uid == OPENWAVE_OWNER_UID && !(info->st_mode & 022);
+}
+
+static int below(const char *path, const char *directory)
+{
+    size_t length = strlen(directory);
+    return !strncmp(path, directory, length) && path[length] == '/';
 }
 
 static const struct service_identity *dropin_find(const char *name)
@@ -105,7 +113,7 @@ static const struct service_identity *dropin_find(const char *name)
             have_unit = valid_name(value, 1) && strlen(value) > 8 && !strcmp(value + strlen(value) - 8, ".service");
         } else if (!strcmp(line, "executable") && strlen(value) < DROPIN_FIELD) {
             strcpy(slot->executable, value);
-            have_executable = !strncmp(value, OPENWAVE_SERVICES_DIR "/", sizeof(OPENWAVE_SERVICES_DIR)) && !strstr(value, "..");
+            have_executable = *value == '/' && !strstr(value, "..");
         } else if (!strcmp(line, "uid")) {
             char *end;
             unsigned long uid = strtoul(value, &end, 10);
@@ -119,6 +127,9 @@ static const struct service_identity *dropin_find(const char *name)
         }
     }
     if (!(have_record && have_unit && have_executable && have_uid && have_scope))
+        return NULL;
+    if (!below(slot->executable, OPENWAVE_SERVICES_DIR)
+            && !(!strcmp(slot->record, OPENWAVE_SHELL_RECORD) && below(slot->executable, OPENWAVE_PROGRAMS_DIR)))
         return NULL;
     snprintf(slot->name, sizeof(slot->name), "%s", name);
     slot->identity.name = slot->name;

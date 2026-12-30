@@ -7,7 +7,7 @@ CPPFLAGS_$(NAME) := -I$(SYSROOT)/usr/include/wireplumber-0.5 -I$(SYSROOT)/usr/in
 all: $(OUT)/audiod
 
 $(OUT)/audiod: $(call objects,main.c sounds.c ringtones.c clip.c)
-	$(CC) $^ -o $@ $(RPATH) -lopenwave-xml -lwireplumber-0.5 -lpipewire-0.3 $(GLIB_LIBS)
+	$(CC) $^ -o $@ $(RPATH) -lopenwave-xml -lopenwave-identity -lwireplumber-0.5 -lpipewire-0.3 $(GLIB_LIBS)
 
 install: all
 	$(PROGRAM) $(OUT)/audiod $(SERVICES)/audiod

@@ -612,7 +612,7 @@ void appd_stop_all(Manager *m)
 }
 void appd_renderer_lost(Manager *m)
 {
-    m->ready = FALSE; m->renderer_pid = 0; g_clear_pointer(&m->renderer, g_free);
+    m->ready = FALSE; m->renderer_pid = 0; m->shell_pid = 0; g_clear_pointer(&m->renderer, g_free);
     g_hash_table_remove_all(m->pending);
     appd_stop_all(m);
 }

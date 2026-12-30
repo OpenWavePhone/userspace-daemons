@@ -19,6 +19,11 @@
 #ifndef OPENWAVE_OCEAN_EXECUTABLE
 #define OPENWAVE_OCEAN_EXECUTABLE "/System/Applications/com.openwave.shell/bin/ocean-launcher"
 #endif
+#ifndef OPENWAVE_PROGRAMS_DIR
+#define OPENWAVE_PROGRAMS_DIR "/usr"
+#endif
+/* Whoever holds this record is the current shell. Only one shell can hold it at a time. */
+#define OPENWAVE_SHELL_RECORD "shell.pid"
 #ifndef OPENWAVE_RUNTIME_DIR
 #define OPENWAVE_RUNTIME_DIR "/run/openwave"
 #endif

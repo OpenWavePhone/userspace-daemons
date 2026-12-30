@@ -1,6 +1,7 @@
 #include "ringtones.h"
 #include "sounds.h"
 
+#include <OpenWave/OpenWaveIdentity.h>
 #include <OpenWave/OpenWaveXml.h>
 #include <gio/gio.h>
 #include <pipewire/keys.h>
@@ -188,31 +189,33 @@ static GVariant *devices_variant(AudioService *service)
     return g_variant_new("(aa{sv})", &devices);
 }
 
-static gboolean is_from(GDBusConnection *bus, const char *sender, const char *wanted)
+static GVariant *caller(GDBusConnection *bus, const char *sender)
 {
     g_autoptr(GVariant) reply = g_dbus_connection_call_sync(bus,
         "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
         "GetConnectionCredentials", g_variant_new("(s)", sender),
         G_VARIANT_TYPE("(a{sv})"), G_DBUS_CALL_FLAGS_NONE, 2000, NULL, NULL);
-    if (!reply)
-        return FALSE;
-    g_autoptr(GVariant) fields = g_variant_get_child_value(reply, 0);
-    guint uid;
-    const gchar *label = NULL;
-    if (!g_variant_lookup(fields, "UnixUserID", "u", &uid))
-        return FALSE;
-    return uid == 0 || (g_variant_lookup(fields, "LinuxSecurityLabel", "^&ay", &label)
-        && g_str_equal(label, wanted));
+    return reply ? g_variant_get_child_value(reply, 0) : NULL;
 }
 
-static gboolean is_ocean(GDBusConnection *bus, const char *sender)
+static gboolean is_shell(GDBusConnection *bus, const char *sender)
 {
-    return is_from(bus, sender, "system_u:system_r:openwave_shell_t:s0");
+    g_autoptr(GVariant) fields = caller(bus, sender);
+    guint uid, pid;
+    if (!fields || !g_variant_lookup(fields, "UnixUserID", "u", &uid))
+        return FALSE;
+    return uid == 0 || (g_variant_lookup(fields, "ProcessID", "u", &pid) && openwave_current_shell(uid, pid));
 }
 
 static gboolean is_settings(GDBusConnection *bus, const char *sender)
 {
-    return is_from(bus, sender, "system_u:system_r:openwave_settings_t:s0");
+    g_autoptr(GVariant) fields = caller(bus, sender);
+    guint uid;
+    const gchar *label = NULL;
+    if (!fields || !g_variant_lookup(fields, "UnixUserID", "u", &uid))
+        return FALSE;
+    return uid == 0 || (g_variant_lookup(fields, "LinuxSecurityLabel", "^&ay", &label)
+        && g_str_equal(label, "system_u:system_r:openwave_settings_t:s0"));
 }
 
 static void stop_ringing(AudioService *service)
@@ -260,7 +263,7 @@ static void ringtone_call(AudioService *service, const char *sender, const char 
                           GVariant *parameters, GDBusMethodInvocation *invocation)
 {
     gboolean reading = g_str_equal(method, "GetRingtones");
-    if (!is_settings(service->bus, sender) && !(reading && is_ocean(service->bus, sender))) {
+    if (!is_settings(service->bus, sender) && !(reading && is_shell(service->bus, sender))) {
         g_dbus_method_invocation_return_dbus_error(invocation,
             "org.freedesktop.DBus.Error.AccessDenied", "Only Settings may change the ringtones");
         return;
@@ -312,9 +315,9 @@ static void ringtone_call(AudioService *service, const char *sender, const char 
 static void sound_call(AudioService *service, const char *sender, const char *method,
                        GVariant *parameters, GDBusMethodInvocation *invocation)
 {
-    if (!is_ocean(service->bus, sender)) {
+    if (!is_shell(service->bus, sender)) {
         g_dbus_method_invocation_return_dbus_error(invocation,
-            "org.freedesktop.DBus.Error.AccessDenied", "Only Ocean may play system sounds");
+            "org.freedesktop.DBus.Error.AccessDenied", "Only the current shell may play system sounds");
         return;
     }
     if (g_str_equal(method, "StopRinging")) {
@@ -371,9 +374,9 @@ static void method_call(GDBusConnection *connection, const char *sender,
         ringtone_call(service, sender, method, parameters, invocation);
         return;
     }
-    if (g_str_equal(method, "SetVolume") && !is_ocean(connection, sender)) {
+    if (g_str_equal(method, "SetVolume") && !is_shell(connection, sender)) {
         g_dbus_method_invocation_return_dbus_error(invocation,
-            "org.freedesktop.DBus.Error.AccessDenied", "Only Ocean may change the system volume");
+            "org.freedesktop.DBus.Error.AccessDenied", "Only the current shell may change the system volume");
         return;
     }
     if (!service->ready || !service->defaults || !service->mixer) {

@@ -3,7 +3,7 @@
 Settings > General > Power options offers Restart and Shut down with a
 confirmation prompt. These controls are no longer in Ocean's Quick Menu.
 `powerd` owns `org.openwave.Power` on the system bus and authenticates the
-supervised Ocean UID, PID and process start time against the protected
+current shell's UID, PID and process start time against the protected
 identity record written by the identity registrar. It also accepts the live managed Settings leader, authenticated
 through appd's protected identity registry and administrator flag. Ordinary apps,
 Settings child processes, arbitrary session-user processes and root command-line

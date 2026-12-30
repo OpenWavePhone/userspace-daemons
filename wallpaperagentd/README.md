@@ -22,8 +22,8 @@ For the current root session, the service writes
 `/var/openwave/wallpaper/users/<uid>/`. Per-user directories belong to the broker
 and have mode 0700. The service resolves non-root app identities through appd
 and keys storage by their session user, rather than an isolated app's UID.
-`SetWallpaper` requires verified trusted `com.openwave.settings`, or root. `ApplyAppearance` additionally allows the authenticated supervised Ocean process, so the Quick Menu can apply an installed appearance without being able to send arbitrary images. The supervised
-Ocean process can read the current session's wallpaper. Clients receive image
+`SetWallpaper` requires verified trusted `com.openwave.settings`, or root. `ApplyAppearance` additionally allows the current shell, so the Quick Menu can apply an installed appearance without being able to send arbitrary images. The current
+shell can read the current session's wallpaper. Clients receive image
 bytes rather than direct access to the service's private files. `GetCurrent`
 checks the marker, file type, image dimensions, PNG decoding, and the SHA-256 of the stored file. A
 failed check gives an empty path; clients render a black background in that case.
