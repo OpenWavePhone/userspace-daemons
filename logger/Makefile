@@ -3,7 +3,7 @@ include ../common.mk
 
 WARNINGS := $(STRICT)
 CPPFLAGS_$(NAME) := -I. -Iinclude
-PROGRAMS := $(OUT)/loggerd $(OUT)/loggerctl $(OUT)/diagbridge $(OUT)/diagshell
+PROGRAMS := $(OUT)/loggerd $(OUT)/loggerctl $(OUT)/diagbridge $(OUT)/diagshell $(OUT)/halfctl
 SHELL_ROOT := $(DESTDIR)/usr/share/openwave/diagshell
 LOGGER := $(OUT)/libopenwave-logger.a
 RECORD := $(OUT)/libopenwave-logger-record.a
@@ -32,6 +32,9 @@ $(OUT)/diagbridge: $(call objects,diagbridge.c)
 $(OUT)/diagshell: $(call objects,diagshell.c)
 	$(CC) $^ -o $@
 
+$(OUT)/halfctl: $(call objects,halfctl.c)
+	$(CC) $^ -o $@
+
 ifeq ($(firstword $(subst -, ,$(TRIPLE))),aarch64)
 LOADER := /lib/ld-linux-aarch64.so.1
 else
@@ -58,7 +61,8 @@ install: all
 	install -d -m 0755 $(addprefix $(SHELL_ROOT)/,bin dev etc lib64 proc run sys tmp var/log/openwave var/tmp)
 	$(PROGRAM) $(OUT)/diagshell $(SHELL_ROOT)/bin/diagshell
 	$(PROGRAM) $(OUT)/loggerctl $(SHELL_ROOT)/bin/loggerctl
+	$(PROGRAM) $(OUT)/halfctl $(SHELL_ROOT)/bin/halfctl
 	$(DATA) diagshell.passwd $(SHELL_ROOT)/etc/passwd
 	install -d -m 0755 $(dir $(SHELL_ROOT)$(LOADER))
-	touch $(SHELL_ROOT)$(LOADER) $(addprefix $(SHELL_ROOT)/lib64/,libc.so.6 libm.so.6)
+	touch $(SHELL_ROOT)$(LOADER) $(addprefix $(SHELL_ROOT)/lib64/,libc.so.6 libm.so.6) $(SHELL_ROOT)/var/half.sock
 	for applet in $$(cat diagshell.applets); do ln -sfn busybox $(SHELL_ROOT)/bin/$$applet; done

@@ -36,6 +36,7 @@ static const struct {
     {"/bin", READ},
     {"/etc", READ},
     {"/bin/loggerctl", RUN},
+    {"/bin/halfctl", RUN},
     {"/var/log/openwave", READ},
     {"/tmp", SCRATCH},
     {"/dev", LANDLOCK_ACCESS_FS_READ_DIR},

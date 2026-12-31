@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -178,6 +179,8 @@ class Shell(unittest.TestCase):
                         f'-DOPENWAVE_LOGGER_DIRECTORY="/var/log/openwave"',
                         *(str(SOURCE / name) for name in ('loggerctl.c', 'record.c', 'query.c')),
                         '-o', str(cls.root / 'bin/loggerctl')], check=True)
+        subprocess.run([COMPILER, *FLAGS, '-static', str(SOURCE / 'halfctl.c'), '-o', str(cls.root / 'bin/halfctl')],
+                       check=True)
         for applet in (SOURCE / 'diagshell.applets').read_text().split():
             (cls.root / 'bin' / applet).symlink_to('busybox')
         shutil.copy2(SOURCE / 'diagshell.passwd', cls.root / 'etc/passwd')
@@ -235,6 +238,45 @@ class Shell(unittest.TestCase):
         status, text = self.run_line('loggerctl status')
         self.assertEqual(status, 0, text)
         self.assertIn('not visible here', text)
+
+    def answer_halfctl(self, *answers):
+        path = self.root / 'var/half.sock'
+        listener = socket.socket(socket.AF_UNIX)
+        listener.bind(str(path))
+        listener.listen()
+        self.addCleanup(path.unlink)
+        self.addCleanup(listener.close)
+        requests = []
+
+        def serve():
+            for answer in answers:
+                connection = listener.accept()[0]
+                with connection:
+                    requests.append(connection.recv(200))
+                    connection.sendall(answer)
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        return requests
+
+    def test_halfctl_shows_the_answer_and_its_exit_code(self):
+        requests = self.answer_halfctl(b'HALF 1\n\x1b[31mred\x07\n\0\0', b'no such thing\n\0\x02', b'half an ans')
+        status, text = self.run_line('halfctl inspect audio')
+        self.assertEqual(status, 0, text)
+        self.assertIn('HALF 1\r\n?[31mred?\r\n', text)
+        self.assertEqual(self.run_line('halfctl stream')[0], 2)
+        status, text = self.run_line('halfctl status | cat; halfctl')
+        self.assertIn('not complete', text)
+        self.assertEqual(requests, [b'inspect audio\n', b'stream\n', b'status\n'])
+
+    def test_halfctl_without_half_and_with_bad_words(self):
+        status, text = self.run_line('halfctl status')
+        self.assertEqual(status, 1, text)
+        self.assertIn('HALF does not answer', text)
+        for words in ('', 'a b c', '"$(printf \'status\\nstream\')"', '$(printf %70s x | tr " " x)'):
+            status, text = self.run_line('halfctl ' + words)
+            self.assertEqual(status, 2, words)
+            self.assertIn('This shell can only look', text)
 
     def test_proc_and_sys_cannot_be_read(self):
         for line in ('ls /proc', 'cat /proc/version', 'cat /proc/self/status', 'ls /sys',

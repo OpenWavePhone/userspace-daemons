@@ -92,6 +92,18 @@ loggerctl --json --code app.package.
 loggerctl status
 ```
 
+## Diagnostic shell
+
+`./run-openwave --diagnostics` starts a sandboxed shell, reached with `telnet 127.0.0.1 2323` from the same computer. Without that option none of its sockets exist. It has the BusyBox tools in `diagshell.applets`, `loggerctl`, and a `halfctl` that can only look:
+
+```sh
+halfctl status
+halfctl devices
+halfctl inspect modem
+```
+
+The shell has no access to D-Bus. Its `halfctl` sends one line to `/run/openwave/half-answer.sock`, which HALF provides, and shows the text that comes back. `stream` and anything that would change the hardware are refused. In an image without HALF, `halfctl` says that HALF does not answer and the rest of the shell works as usual.
+
 ## Tests
 
 - Host: `python3 userspace/daemons/logger/tests/test_logger.py` covers identity, forgery, validation, redaction, rotation, rate limits, outage, stall, crash tail, restart sequence, full disk and loggerctl.

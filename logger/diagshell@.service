@@ -13,6 +13,7 @@ SupplementaryGroups=diagnostics
 RootDirectory=/usr/share/openwave/diagshell
 BindReadOnlyPaths=/lib64/ld-linux-x86-64.so.2 /lib64/libc.so.6 /lib64/libm.so.6
 BindReadOnlyPaths=-/var/log/openwave
+BindReadOnlyPaths=-/run/openwave/half-answer.sock:/var/half.sock
 TemporaryFileSystem=/sys:ro
 TemporaryFileSystem=/tmp:mode=1777,size=16M
 PrivateDevices=yes
