@@ -357,6 +357,8 @@ static gboolean decode_png_raster(const guint8 *bytes, gsize size, Raster *raste
         && (guint64) image.width * image.height <= MAX_SOURCE_PIXELS;
     if (okay) {
         image.format = PNG_FORMAT_RGBA;
+        /* libpng takes 16-bit pictures for linear light unless they say what they are, and would make them brighter. */
+        image.flags |= PNG_IMAGE_FLAG_16BIT_sRGB;
         const gsize pixels = (gsize) image.width * image.height;
         guint8 *rgba = g_try_malloc(pixels * 4);
         okay = rgba && png_image_finish_read(&image, NULL, rgba, 0, NULL);

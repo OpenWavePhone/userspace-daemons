@@ -1,6 +1,7 @@
 /* pictures.c: makes pictures for the test and looks at them
      pictures draw FILE KIND WIDTH HEIGHT COLORS [down]   stripes in these colors, like ff0000,00ff00, next to each other or one below the other
-       The kinds: png, alpha (half transparent), gray, palette, sixteen, jpeg, progressive, gray-jpeg and cmyk-jpeg
+       The kinds: png, alpha (half transparent), gray, palette, sixteen, linear (16 bits of light instead of sRGB), jpeg,
+       progressive, gray-jpeg and cmyk-jpeg
      pictures look FILE X Y      the size, and the color at this place */
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,7 +19,8 @@ static void color_at(unsigned place, unsigned size, unsigned char out[3])
 
 static void draw_png(FILE *file, const char *kind, unsigned width, unsigned height, int down)
 {
-    int alpha = !strcmp(kind, "alpha"), gray = !strcmp(kind, "gray"), palette = !strcmp(kind, "palette"), sixteen = !strcmp(kind, "sixteen");
+    int alpha = !strcmp(kind, "alpha"), gray = !strcmp(kind, "gray"), palette = !strcmp(kind, "palette"), linear = !strcmp(kind, "linear");
+    int sixteen = linear || !strcmp(kind, "sixteen");
     int bytes = alpha ? 4 : sixteen ? 2 : gray || palette ? 1 : 3;
     png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
     png_infop info = png_create_info_struct(png);
@@ -33,6 +35,7 @@ static void draw_png(FILE *file, const char *kind, unsigned width, unsigned heig
     png_color entry;
     color_at(0, 1, &entry.red);
     if (palette) png_set_PLTE(png, info, &entry, 1);
+    if (linear) png_set_gAMA_fixed(png, info, PNG_FP_1);
     png_write_info(png, info);
     unsigned char *row = calloc(width, bytes);
     for (unsigned y = 0; y < height; ++y) {

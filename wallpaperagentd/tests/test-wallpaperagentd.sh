@@ -174,12 +174,13 @@ draw translucent.png alpha 500 900 ffffff
 draw gray.png gray 900 700 505050
 draw palette.png palette 900 700 14c832
 draw sixteen.png sixteen 900 700 404040
+draw linear.png linear 900 700 404040
 draw progressive.jpg progressive 1200 800 0ac81e
 draw grayjpeg.jpg gray-jpeg 900 900 646464
 draw cmyk.jpg cmyk-jpeg 300 300 000000
 draw giant.png gray 9000 8000 070707
 printf 'GIF89a%0100d' 0 > pictures/other.gif
-for file in short.png overlong.png neither.png landscape.png portrait.jpg tiny.png translucent.png gray.png palette.png sixteen.png \
+for file in short.png overlong.png neither.png landscape.png portrait.jpg tiny.png translucent.png gray.png palette.png sixteen.png linear.png \
     progressive.jpg grayjpeg.jpg cmyk.jpg giant.png other.gif; do
     install_picture $file
 done
@@ -193,7 +194,8 @@ check "a tiny one" looks tiny 400 700 90 140 200
 check "half transparent is on black" looks translucent 100 100 128 128 128 3
 check "gray" looks gray 400 700 80 80 80
 check "a palette" looks palette 400 700 20 200 50
-check "16 bits" looks sixteen 400 700 100 100 100 40 # brighter than it was drawn
+check "16 bits" looks sixteen 400 700 64 64 64
+check "16 bits of light" looks linear 400 700 137 137 137
 check "a progressive JPEG" looks progressive 400 600 10 200 30 12
 check "a gray one" looks grayjpeg 300 300 100 100 100 8
 check "not CMYK" refused InvalidImage cmyk
