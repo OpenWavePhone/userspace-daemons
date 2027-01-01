@@ -16,6 +16,8 @@
 #define MAX_PENDING 32
 #define PER_PROCESS 4
 #define PER_MINUTE 12
+#define TEXT_BOXES "multi_text_input"
+#define MIN_TEXT_BOXES 2
 
 typedef struct {
     char *id, *sender, *type, *application, *result, *text, *status;
@@ -167,7 +169,21 @@ static gboolean field_id(const char *id)
         if (!g_ascii_isalnum(*p) && *p != '_') return FALSE;
     return TRUE;
 }
-static gboolean validate_form(GVariant *options)
+static gboolean has_fields(const char *type)
+{
+    return g_str_equal(type, "form") || g_str_equal(type, TEXT_BOXES);
+}
+static gboolean too_few_text_boxes(GVariant *options)
+{
+    GVariant *fields = g_variant_lookup_value(options, "fields", NULL);
+    gboolean few = !fields || (g_variant_is_of_type(fields, G_VARIANT_TYPE("a{sv}"))
+        && g_variant_n_children(fields) < MIN_TEXT_BOXES);
+    if (fields) g_variant_unref(fields);
+    return few;
+}
+// Both kinds have named fields. A form also has dropdowns and fields that come and go,
+// a multi_text_input only text boxes, which may be left empty or have to match another one.
+static gboolean validate_fields(GVariant *options, gboolean boxes, gboolean reveal)
 {
     GVariant *fields = g_variant_lookup_value(options, "fields", G_VARIANT_TYPE("a{sv}"));
     const char *order = NULL;
@@ -177,7 +193,8 @@ static gboolean validate_form(GVariant *options)
     }
     char **keys = g_strsplit(order, ",", -1);
     guint count = g_strv_length(keys);
-    gboolean okay = count > 0 && count <= 6 && g_variant_n_children(fields) == count;
+    gboolean okay = count >= (boxes ? MIN_TEXT_BOXES : 1) && count <= 6 && g_variant_n_children(fields) == count;
+    gboolean any_secret = FALSE;
     for (guint n = 0; okay && n < count; ++n) {
         okay = field_id(keys[n]);
         for (guint k = 0; k < n; ++k) okay &= !g_str_equal(keys[n], keys[k]);
@@ -194,10 +211,12 @@ static gboolean validate_form(GVariant *options)
             else if (g_str_equal(key, "minLength") || g_str_equal(key, "maxLength") || g_str_equal(key, "maxBytes"))
                 okay &= g_variant_is_of_type(value, G_VARIANT_TYPE_UINT32);
             else if (g_str_equal(key, "secret")) okay &= g_variant_is_of_type(value, G_VARIANT_TYPE_BOOLEAN);
+            else if (g_str_equal(key, "optional")) okay &= boxes && g_variant_is_of_type(value, G_VARIANT_TYPE_BOOLEAN);
+            else if (g_str_equal(key, "matches")) okay &= boxes && valid_string(value, 32, FALSE);
             else if (g_str_equal(key, "activeWhenField") || g_str_equal(key, "activeWhenValue"))
-                okay &= valid_string(value, 128, FALSE);
+                okay &= !boxes && valid_string(value, 128, FALSE);
             else if (g_str_equal(key, "choices")) {
-                if (!g_variant_is_of_type(value, G_VARIANT_TYPE("a{sv}")) ||
+                if (boxes || !g_variant_is_of_type(value, G_VARIANT_TYPE("a{sv}")) ||
                     g_variant_n_children(value) < 1 || g_variant_n_children(value) > 8) okay = FALSE;
                 else {
                     GVariantIter choices; const char *choice; GVariant *label;
@@ -215,18 +234,29 @@ static gboolean validate_form(GVariant *options)
         }
         g_hash_table_unref(seen);
         guint minimum = 0, maximum = 256, bytes = 2048;
-        const char *initial = "", *dependency = NULL, *condition = NULL;
+        const char *initial = "", *dependency = NULL, *condition = NULL, *matches = NULL;
+        gboolean secret = FALSE;
         g_variant_lookup(field, "minLength", "u", &minimum);
         g_variant_lookup(field, "maxLength", "u", &maximum);
         g_variant_lookup(field, "maxBytes", "u", &bytes);
         g_variant_lookup(field, "initialText", "&s", &initial);
         g_variant_lookup(field, "activeWhenField", "&s", &dependency);
         g_variant_lookup(field, "activeWhenValue", "&s", &condition);
+        g_variant_lookup(field, "matches", "&s", &matches);
+        g_variant_lookup(field, "secret", "b", &secret);
+        any_secret |= secret;
         okay &= maximum >= 1 && maximum <= 512 && minimum <= maximum && bytes >= 1 && bytes <= 2048
             && g_utf8_strlen(initial, -1) <= maximum && strlen(initial) <= bytes;
         if (dependency || condition) {
             GVariant *other = dependency ? g_variant_lookup_value(fields, dependency, G_VARIANT_TYPE("a{sv}")) : NULL;
             okay &= other && condition && !g_str_equal(dependency, keys[n]);
+            if (other) g_variant_unref(other);
+        }
+        if (matches) {
+            GVariant *other = g_variant_lookup_value(fields, matches, G_VARIANT_TYPE("a{sv}"));
+            GVariant *again = other ? g_variant_lookup_value(other, "matches", NULL) : NULL;
+            okay &= other && !again && !g_str_equal(matches, keys[n]);
+            if (again) g_variant_unref(again);
             if (other) g_variant_unref(other);
         }
         GVariant *choices = g_variant_lookup_value(field, "choices", G_VARIANT_TYPE("a{sv}"));
@@ -239,9 +269,9 @@ static gboolean validate_form(GVariant *options)
         g_variant_unref(field);
     }
     g_strfreev(keys); g_variant_unref(fields);
-    return okay;
+    return okay && (!reveal || any_secret);
 }
-static gboolean validate_form_response(GVariant *options, const char *text)
+static gboolean validate_fields_response(GVariant *options, const char *text)
 {
     if (strlen(text) > 16384) return FALSE;
     GVariant *values = g_variant_parse(G_VARIANT_TYPE("a{ss}"), text, NULL, NULL, NULL);
@@ -251,7 +281,8 @@ static gboolean validate_form_response(GVariant *options, const char *text)
     GVariantIter iter; const char *key; GVariant *field;
     if (fields) g_variant_iter_init(&iter, fields);
     while (okay && g_variant_iter_next(&iter, "{&sv}", &key, &field)) {
-        const char *value = NULL, *dependency = NULL, *condition = NULL, *other = NULL;
+        const char *value = NULL, *dependency = NULL, *condition = NULL, *other = NULL, *matches = NULL;
+        gboolean optional = FALSE;
         okay = g_variant_lookup(values, key, "&s", &value);
         guint minimum = 0, maximum = 256, bytes = 2048;
         g_variant_lookup(field, "minLength", "u", &minimum);
@@ -259,6 +290,9 @@ static gboolean validate_form_response(GVariant *options, const char *text)
         g_variant_lookup(field, "maxBytes", "u", &bytes);
         g_variant_lookup(field, "activeWhenField", "&s", &dependency);
         g_variant_lookup(field, "activeWhenValue", "&s", &condition);
+        g_variant_lookup(field, "optional", "b", &optional);
+        if (g_variant_lookup(field, "matches", "&s", &matches))
+            okay &= g_variant_lookup(values, matches, "&s", &other) && !g_strcmp0(value, other);
         if (dependency) {
             okay &= g_variant_lookup(values, dependency, "&s", &other);
             if (other && g_strcmp0(other, condition)) {
@@ -268,7 +302,8 @@ static gboolean validate_form_response(GVariant *options, const char *text)
         }
         if (value) {
             GVariant *string = g_variant_ref_sink(g_variant_new_string(value));
-            okay &= valid_string(string, maximum, FALSE) && g_utf8_strlen(value, -1) >= minimum && strlen(value) <= bytes;
+            okay &= valid_string(string, maximum, FALSE) && strlen(value) <= bytes
+                && (g_utf8_strlen(value, -1) >= minimum || (optional && !*value));
             g_variant_unref(string);
             GVariant *choices = g_variant_lookup_value(field, "choices", G_VARIANT_TYPE("a{sv}"));
             if (choices) {
@@ -341,14 +376,17 @@ static gboolean validate_options(const char *type, GVariant *options)
             okay &= g_str_equal(type, "text_input") && valid_string(value, 128, FALSE);
         else if (g_str_equal(key, "minLength") || g_str_equal(key, "maxLength"))
             okay &= g_str_equal(type, "text_input") && g_variant_is_of_type(value, G_VARIANT_TYPE_UINT32);
-        else if (g_str_equal(key, "secret") || g_str_equal(key, "allowPasswordReveal"))
+        else if (g_str_equal(key, "secret"))
             okay &= g_str_equal(type, "text_input") && g_variant_is_of_type(value, G_VARIANT_TYPE_BOOLEAN);
+        else if (g_str_equal(key, "allowPasswordReveal"))
+            okay &= (g_str_equal(type, "text_input") || g_str_equal(type, TEXT_BOXES))
+                && g_variant_is_of_type(value, G_VARIANT_TYPE_BOOLEAN);
         else if (g_str_equal(key, "timeoutMs")) okay &= g_variant_is_of_type(value, G_VARIANT_TYPE_UINT32);
         else if (g_str_equal(key, "acceptDelayMs"))
             okay &= g_str_equal(type, "confirmation") && g_variant_is_of_type(value, G_VARIANT_TYPE_UINT32)
                 && g_variant_get_uint32(value) <= 10000;
-        else if (g_str_equal(key, "fields")) okay &= g_str_equal(type, "form") && g_variant_is_of_type(value, G_VARIANT_TYPE("a{sv}"));
-        else if (g_str_equal(key, "fieldOrder")) okay &= g_str_equal(type, "form") && valid_string(value, 200, FALSE);
+        else if (g_str_equal(key, "fields")) okay &= has_fields(type) && g_variant_is_of_type(value, G_VARIANT_TYPE("a{sv}"));
+        else if (g_str_equal(key, "fieldOrder")) okay &= has_fields(type) && valid_string(value, 200, FALSE);
         else okay = FALSE;
         g_variant_unref(value);
     }
@@ -358,8 +396,8 @@ static gboolean validate_options(const char *type, GVariant *options)
     g_variant_lookup(options, "secret", "b", &secret);
     g_variant_lookup(options, "allowPasswordReveal", "b", &reveal);
     return okay && g_variant_lookup(options, "title", "&s", &title) && *title
-        && (!reveal || secret)
-        && (!g_str_equal(type, "form") || validate_form(options))
+        && (!reveal || secret || g_str_equal(type, TEXT_BOXES))
+        && (!has_fields(type) || validate_fields(options, g_str_equal(type, TEXT_BOXES), reveal))
         && (!g_str_equal(type, "selection") || validate_selection(options));
 }
 static void request(Service *s, const char *sender, GVariant *parameters, GDBusMethodInvocation *call, const char *subject,
@@ -368,8 +406,12 @@ static void request(Service *s, const char *sender, GVariant *parameters, GDBusM
     const char *type;
     GVariant *options;
     g_variant_get(parameters, "(&s@a{sv})", &type, &options);
+    if (g_str_equal(type, TEXT_BOXES) && too_few_text_boxes(options)) {
+        fail(call, "TooFewTextBoxes", "A multi_text_input prompt needs at least 2 text boxes. Use text_input for a single text box.");
+        g_variant_unref(options); return;
+    }
     if (!(g_str_equal(type, "message") || g_str_equal(type, "confirmation")
-        || g_str_equal(type, "text_input") || g_str_equal(type, "form") || g_str_equal(type, "selection")
+        || g_str_equal(type, "text_input") || has_fields(type) || g_str_equal(type, "selection")
         || g_str_equal(type, "progress"))
         || g_variant_get_size(options) > (g_str_equal(type, "selection") ? 131072 : 16384)
         || !validate_options(type, options)) {
@@ -556,7 +598,7 @@ static void method_call(GDBusConnection *bus, const char *sender, const char *ob
             fail(call, "TooEarly", "This prompt cannot be accepted yet."); return;
         }
         gboolean input = g_str_equal(r->type, "text_input");
-        gboolean form = g_str_equal(r->type, "form");
+        gboolean form = has_fields(r->type);
         gboolean selection = g_str_equal(r->type, "selection");
         glong length = g_utf8_strlen(text, -1);
         gboolean plain = TRUE;
@@ -564,7 +606,7 @@ static void method_call(GDBusConnection *bus, const char *sender, const char *ob
             if (g_unichar_iscntrl(g_utf8_get_char(p))) plain = FALSE;
         if (((!accepted || (!input && !form && !selection)) && *text)
             || (accepted && selection && !selection_contains(r->options, text))
-            || (accepted && form && !validate_form_response(r->options, text)) || (accepted && input &&
+            || (accepted && form && !validate_fields_response(r->options, text)) || (accepted && input &&
                 (!plain || length < r->minimum || length > r->maximum
                  || (r->validation && !g_regex_match(r->validation, text, 0, NULL))))) {
             fail(call, "InvalidResponse", "Input does not match the prompt's validation rules."); return;

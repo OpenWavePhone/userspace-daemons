@@ -25,7 +25,7 @@ prompts.confirmation(tr("Replace file?"), tr("Replace this file with an empty fi
     {{"acceptLabel", tr("Replace")}, {"cancelLabel", tr("Cancel")}});
 ```
 
-`message`, `confirmation`, `textInput`, `passwordInput`, `form`, and `selection` return immediately. Transport runs
+`message`, `confirmation`, `textInput`, `passwordInput`, `multiTextInput`, `form`, and `selection` return immediately. Transport runs
 on a serialized worker; UI timers retrieve retained results asynchronously.
 `cancel()` is safe before the initial request completes. Cancellation wins
 locally over a response that arrives concurrently. Use `errorOccurred` to
@@ -43,7 +43,7 @@ replacement commits atomically. Cancelled or interrupted requests change no file
 ## Protocol
 
 `Request(type, options)` returns a UUID. Types are `message`, `confirmation`,
-`text_input`, `form`, and `selection`. Options are plain strings unless specified otherwise:
+`text_input`, `multi_text_input`, `form`, and `selection`. Options are plain strings unless specified otherwise:
 
 | Option | Limit / behavior |
 | --- | --- |
@@ -56,9 +56,9 @@ replacement commits atomically. Cancelled or interrupted requests change no file
 | `minLength`, `maxLength` | Text input only, uint32; default 0 / 256; maximum 512 |
 | `validationPattern` | Text input only, up to 128 characters; full-string regular expression |
 | `secret` | Text input only, boolean; mask the input and disable predictive input |
-| `allowPasswordReveal` | Secret text input only, boolean; show a small Show/Hide password button at the panel's bottom left |
-| `fields` | Form only, `a{sv}` map of 1–6 named field definitions |
-| `fieldOrder` | Form only, comma-separated field names, each appearing exactly once |
+| `allowPasswordReveal` | Secret text input, or `multi_text_input` with a secret box; boolean; show a small Show/Hide password button at the panel's bottom left |
+| `fields` | `a{sv}` map of named field definitions: 2–6 for `multi_text_input`, 1–6 for a form |
+| `fieldOrder` | `multi_text_input` and form, comma-separated field names, each appearing exactly once |
 | `choices` | Selection only, `a{sv}` map of 1–1024 keys and plain string labels, each up to 128 characters |
 
 `selection` renders a searchable, scrollable choice list in the same frosted
@@ -87,6 +87,34 @@ validates addresses before calling the connectivity service. Invalid input
 returns to the populated form with an explanation; Cancel, leaving the page,
 or switching networks cannot apply a stale result.
 
+### Several text boxes
+
+`multi_text_input` asks for two to six texts at once. With fewer than two boxes it fails with
+`org.openwave.Prompt.Error.TooFewTextBoxes`, because `text_input` is the prompt for a single one. A box is a field
+definition with `label`, `placeholder`, `initialText`, `minLength`, `maxLength`, `maxBytes` and `secret` as in a form,
+and two more options:
+
+| Option | Meaning |
+| --- | --- |
+| `optional` | Boolean; the box may stay empty although it has a `minLength` |
+| `matches` | The name of another box that must have the same text, for "the password again" |
+
+Dropdowns and boxes that come and go are left to `form`. Enter goes to the next box, and accepts after the last one. If
+somebody accepts too early, every box that isn't right says why. The result is the same as that of a form.
+
+In Qt, the boxes are a list in the order they are shown:
+
+```cpp
+prompts.multiTextInput(tr("New vault"), {}, {
+    QVariantMap{{"id", "name"}, {"placeholder", tr("Name")}, {"minLength", 1}},
+    QVariantMap{{"id", "password"}, {"placeholder", tr("Password")}, {"secret", true}, {"optional", true}, {"minLength", 6}},
+    QVariantMap{{"id", "again"}, {"placeholder", tr("The password again")}, {"secret", true}, {"matches", "password"}}},
+    {{"acceptLabel", tr("Create")}});
+```
+
+`multiTextInput` enables `allowPasswordReveal` if one of the boxes is secret, and refuses a single box before it asks the
+service. Notes uses it to create a vault and to change its password.
+
 Accepted form results use a GVariant `a{ss}` dictionary serialized into the
 existing result text; the Qt client decodes it into a `QVariantMap`.
 
@@ -105,7 +133,7 @@ leaving the page, or losing the prompt never connects or forgets a network.
 
 Settings' Add Network form collects SSID, Security (WPA Personal / Open), and
 a masked password for WPA networks. Its dropdown slides down through a clipping
-container over 180 ms and closes over 140 ms, with instant reduced-motion
+container over 220 ms and closes over 120 ms, with instant reduced-motion
 behavior. The form shares the existing frosted panel, modal shield, and centered
 unfold transition. Cancel or service loss never submits a network configuration.
 
@@ -144,6 +172,10 @@ cannot be supplied as options: the daemon derives an optional application ID
 from installed desktop metadata and the verified executable. Ocean matches the
 owning PID with its Wayland client before bringing that app forward.
 
+Files, Settings and the system's other parts run as the session's user. Every other app runs as a user of its own, and
+the session bus (`session.d/openwave.conf`) lets it in only for `Request`, `GetResult`, `Acknowledge` and `Cancel` of this
+service, and to check who owns its name. `scripts/tests/test-session-bus.sh` tests these rules.
+
 Titles and body text are untrusted content rendered as plain text. D-Bus
 connection ownership controls results even when two connections have the same
 PID. A stale or queued request cannot be answered as the active request. Modal
@@ -162,7 +194,7 @@ through closing before the next app is presented. System prompts without an
 app surface use the shell viewport. Prompt width, font sizes, spacing, controls
 and corner radii scale with that viewport. Source Sans Pro ExtraLight, safe-area
 centering and bounded scrolling accommodate orientation changes.
-`VerticalUnfoldTransition`
+The SDK's `WRUnfold`
 shares timing logic with the file chooser. Prompts unfold from 0.02 to 1 over
 220 ms (OutCubic) and collapse over 160 ms (InCubic), with matching opacity and
 backdrop fades. The panel, text, fields and buttons share one centered vertical

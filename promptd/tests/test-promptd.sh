@@ -228,7 +228,60 @@ check "no bytes" field "'maxBytes': <uint32 0>" ssid
 check "an unknown option" field "'unknownOption': <'x'>" ssid
 check "none of them is shown" idle
 
+# Several text boxes
+vault="'name': <{'placeholder': <'Name'>, 'minLength': <uint32 1>, 'maxLength': <uint32 40>}>, \
+'password': <{'placeholder': <'Password'>, 'secret': <true>, 'optional': <true>, 'minLength': <uint32 6>, 'maxLength': <uint32 64>}>, \
+'again': <{'placeholder': <'The password again'>, 'secret': <true>, 'matches': <'password'>}>"
+boxes() # [ORDER [FIELDS [MORE-OPTIONS]]]
+{
+    echo "'title': <'New vault'>, 'fieldOrder': <'${1-name,password,again}'>, 'fields': <@a{sv} {${2-$vault}}>${3:+, $3}"
+}
+begin
+check "several text boxes" ask_for multi_text_input "$(boxes name,password,again "$vault" "'allowPasswordReveal': <true>")"
+check "are shown" shown "$prompt" multi_text_input "'matches': <'password'>" "'allowPasswordReveal': <true>"
+while read -r values; do
+    check "not $values" too_bad "$prompt" accepted "$values"
+done <<'END'
+{'name': '', 'password': 'secret-1', 'again': 'secret-1'}
+{'name': 'Diary', 'password': 'short', 'again': 'short'}
+{'name': 'Diary', 'password': 'secret-1', 'again': 'secret-2'}
+{'name': 'Diary', 'password': 'secret-1', 'again': ''}
+{'name': 'Diary', 'password': '', 'again': 'secret-1'}
+{'name': 'Diary', 'password': 'secret-1'}
+END
+chosen="{'name': 'Diary', 'password': 'secret-1', 'again': 'secret-1'}"
+check "a good answer" respond "$prompt" accepted "$chosen"
+check "arrives" result "$prompt" accepted "$chosen"
+acknowledge "$prompt" > /dev/null
+check "without a password" ask_for multi_text_input "$(boxes)"
+check "they are shown" shown "$prompt" multi_text_input
+check "and both may be empty" respond "$prompt" accepted "{'name': 'Diary', 'password': '', 'again': ''}"
+acknowledge "$prompt" > /dev/null
+
+begin
+few() { error TooFewTextBoxes client Request '(sa{sv})' "('multi_text_input', {$(boxes "$@")})"; }
+check "a single text box" few name "'name': <{'placeholder': <'Name'>}>"
+check "gets the name of the right prompt" says "Use text_input for a single text box" printf %s "$reply"
+check "no text boxes" few "" ""
+check "not even the option" error TooFewTextBoxes client Request '(sa{sv})' "('multi_text_input', {'title': <'New vault'>})"
+order() { seq -s, -f 'box%g' "$1"; }
+many() { seq -s', ' -f "'box%g': <{'label': <'Box'>}>" "$1"; }
+check "two are enough" ask_for multi_text_input "$(boxes "$(order 2)" "$(many 2)")"
+check "six as well" ask_for multi_text_input "$(boxes "$(order 6)" "$(many 6)")"
+check "but not seven" refused multi_text_input "$(boxes "$(order 7)" "$(many 7)")"
+pair() { refused multi_text_input "$(boxes one,two "'one': <@a{sv} {$1}>, 'two': <@a{sv} {$2}>" "${3:-}")"; }
+check "no dropdowns" pair "'choices': <{'open': <'Open'>}>, 'initialText': <'open'>" ""
+check "no conditions" pair "'activeWhenField': <'two'>, 'activeWhenValue': <'x'>" ""
+check "not like itself" pair "'matches': <'one'>" ""
+check "not like one that isn't there" pair "'matches': <'three'>" ""
+check "not like each other" pair "'matches': <'two'>" "'matches': <'one'>"
+check "optional as a text" pair "'optional': <'true'>" ""
+check "nothing to reveal" pair "" "" "'allowPasswordReveal': <true>"
+check "no empty boxes in a form" refused form "$(form ssid "'ssid': <{'optional': <true>}>")"
+check "no repeated ones either" refused form "$(form ssid,password "'ssid': <@a{sv} {}>, 'password': <{'matches': <'ssid'>}>")"
+
 # Choices
+begin
 cities() { for ((i = 0; i < $1; i++)); do printf "'Region/City_%s': <'Region/City %s'>, " $i $i; done | sed 's/, $//'; }
 check "600 choices" ask_for selection \
     "'title': <'Time zone'>, 'choices': <{$(cities 600)}>, 'initialText': <'Region/City_599'>, 'placeholder': <'Search city or region'>"
