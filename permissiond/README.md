@@ -164,10 +164,9 @@ permissions.requestPermission(QStringLiteral("files.read"));
 
 ## Validation
 
-`scripts/test-permissions.sh out/permission-qa.img` builds the kernel,
+`scripts/tests/test-permissions.sh out/permission-qa.img` builds the kernel,
 userspace, policy tests, and a separate QEMU test image. It never overwrites an
-existing image. Test-only Shell automation is compiled explicitly, injected only
-into that test image, and disabled again in the normal build configuration.
+existing image.
 The runtime fixture checks unprivileged identities, identity spoofing, private
 records, forged prompt responses, concurrent requests, denial, one-time delivery,
 selected-file reads, selected-folder writes, Save As, persistence, daemon restart,

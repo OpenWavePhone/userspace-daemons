@@ -58,8 +58,7 @@ contracts, activation metadata, and SELinux policy. To test both APIs on an
 isolated host session bus with a native executable:
 
 ```bash
-dbus-run-session -- /usr/bin/python3 \
-  userspace/daemons/xdg-desktop-portal-openwave/tests/settings_contract.py \
+userspace/daemons/xdg-desktop-portal-openwave/tests/test-settings-portal.sh \
   /path/to/xdg-desktop-portal-openwave
 ```
 

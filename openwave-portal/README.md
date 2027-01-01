@@ -92,7 +92,7 @@ descriptor directly. The copy is removed when its grant is destroyed.
 Run the isolated IPC test with:
 
 ```sh
-python3 userspace/daemons/openwave-portal/tests/run_contract.py
+userspace/daemons/openwave-portal/tests/test-openwave-portal.sh
 ```
 
 This builds a temporary test-only broker against the target SDK and runs it on

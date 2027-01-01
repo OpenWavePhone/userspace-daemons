@@ -19,6 +19,5 @@ request returns a retryable error.
 
 Output goes to the journal; read it with `journalctl -u powerd`.
 
-To test it in a guest, run `scripts/test-openwave-boot.py --power reboot` with an
-image and a kernel. It clicks the buttons in Settings, cancels once, reboots,
-checks that the boot ID changed, and powers off.
+To test it, start the system with `./run-openwave` and use the buttons in
+Settings: cancel once, restart, and turn the phone off.

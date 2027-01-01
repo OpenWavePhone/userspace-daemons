@@ -31,7 +31,7 @@ rest, through three methods that only the current shell and root may call:
 A sound is a 16-bit WAV file with one or two channels, named without `.wav`. The same sound
 twice within 80 ms plays once, at most four play together, and the volume key is silent
 while music plays. The sounds do not count as `Playing` in `GetState`.
-`scripts/make-sounds.py` in the OpenWave OS tree makes the ones in `ui`.
+`scripts/openwave-tool make-sounds` in the OpenWave OS tree makes the ones in `ui`.
 
 ## Ringtones
 

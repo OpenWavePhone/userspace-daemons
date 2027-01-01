@@ -35,11 +35,6 @@ when the wallpaper changes. Settings uses `imageSize()` and
 `setCroppedWallpaper()` for its movable 768×1366 crop. It receives source
 images through `OpenWavePortals`.
 
-Run the user-storage and integrity test with
-`dbus-run-session -- python3 userspace/daemons/wallpaperagentd/tests/wallpaper_users.py`.
-
-Run the appearance end-to-end check, which builds nothing and needs a built daemon, with
-`dbus-run-session -- python3 userspace/daemons/wallpaperagentd/tests/apply_appearance.py DAEMON LOADER LIBRARY_PATH`.
-
-Run the writer-identity and appearance-lookup regression with
-`python3 userspace/daemons/wallpaperagentd/tests/test_authorization.py`.
+`userspace/daemons/wallpaperagentd/tests/test-wallpaperagentd.sh` tests the service on a private bus:
+who may change what, wallpapers and their checksums, saving and deleting
+appearances, and pictures of every kind and size.

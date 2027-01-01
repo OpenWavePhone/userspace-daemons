@@ -106,5 +106,5 @@ The shell has no access to D-Bus. Its `halfctl` sends one line to `/run/openwave
 
 ## Tests
 
-- Host: `python3 userspace/daemons/logger/tests/test_logger.py` covers identity, forgery, validation, redaction, rotation, rate limits, outage, stall, crash tail, restart sequence, full disk and loggerctl.
-- Guest: `scripts/test-openwave-boot.py --logger` covers launch correlation, kernel identity, a refused unapproved sender, appd during a Logger outage, and restart after SIGKILL.
+- `userspace/daemons/logger/tests/test-logger.sh` covers identity, forgery, validation, redaction, rotation, rate limits, outage, stall, crash tail, restart sequence, full disk and loggerctl.
+- `userspace/daemons/logger/tests/test-diagbridge.sh` covers the way from the serial port to the diagnostic shell.

@@ -182,16 +182,11 @@ relevant services, never by `promptd`.
 
 ## Validation
 
-Build with `source env.sh --build && make -C userspace/daemons/promptd`. The private-bus
-test daemon is compiled with `PROMPTD_TESTING`; only that build accepts a test
+Build with `source env.sh --build && make -C userspace/daemons/promptd`.
+`userspace/daemons/promptd/tests/test-promptd.sh` compiles the service with
+`PROMPTD_TESTING` and tests it on a private bus. Only that build accepts a test
 renderer executable and PID-file path. Production accepts no override arguments.
 
-```sh
-cc -DPROMPTD_TESTING main.c $(pkg-config --cflags --libs gio-2.0 glib-2.0) -o promptd-test
-/usr/bin/python3 tests/test_service.py ./promptd-test
-```
-
-The host tests require Python GObject introspection and GLib development files.
 Qt Quick tests are in `OceanLauncher/OceanLauncher/tests/tst_prompt.qml`;
 selection, rename and file replacement safety tests are in Ocean Files' backend
 test suite; prompt integration tests are in Ocean Files' QML menu suite.

@@ -9,7 +9,8 @@ target_include_directories(registry-contract PRIVATE ../.. "${ROOT}/userspace/sd
     "${CMAKE_SYSROOT}/usr/include/glib-2.0" "${CMAKE_SYSROOT}/usr/lib64/glib-2.0/include")
 target_link_libraries(registry-contract PRIVATE Qt6::Core Qt6::Network gio-2.0 gobject-2.0 glib-2.0)
 find_library(SELINUX_LIBRARY NAMES selinux REQUIRED)
-add_executable(registry-manifests manifests.cpp ../../registry.c ../../identity.c ../../manifest.cpp)
+add_executable(registry-manifests manifests.cpp ../../registry.c ../../identity.c ../../manifest.cpp
+    ../../desktop.c ../../desktop-registry.c ../../user-entries.c ../../android-support.c)
 target_compile_options(registry-manifests PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(registry-manifests PRIVATE -Wl,--gc-sections)
 target_include_directories(registry-manifests PRIVATE ../.. "${ROOT}/toolchain/include"

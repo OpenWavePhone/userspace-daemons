@@ -4,6 +4,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
 
 int main(int argc, char **argv)
 {
@@ -18,8 +21,18 @@ int main(int argc, char **argv)
         printf("sent=%ld dropped=%llu elapsed_us=%lld\n", sent, (unsigned long long)openwave_log_dropped(), (long long)elapsed);
         return 0;
     }
+    if (argc == 3 && !strcmp(argv[1], "--raw")) { /* exactly these fields, without the library */
+        struct sockaddr_un address = {.sun_family = AF_UNIX};
+        snprintf(address.sun_path, sizeof(address.sun_path), "%s", getenv("OPENWAVE_LOGGER_SOCKET"));
+        size_t length = strlen(argv[2]);
+        int connection = socket(AF_UNIX, SOCK_DGRAM, 0);
+        if (sendto(connection, argv[2], length, 0, (struct sockaddr *)&address, sizeof(address)) != (ssize_t)length) return 1;
+        printf("%d\n", (int)getpid());
+        return 0;
+    }
     if (argc < 4 || (argc - 4) % 2) {
-        fprintf(stderr, "Usage: logger_send SEVERITY CODE MESSAGE [KEY VALUE]...\n       logger_send --flood COUNT [MESSAGE]\n");
+        fprintf(stderr, "Usage: logger_send SEVERITY CODE MESSAGE [KEY VALUE]...\n       logger_send --flood COUNT [MESSAGE]\n"
+                        "       logger_send --raw FIELDS\n");
         return 2;
     }
     const char *keys[8] = {0}, *values[8] = {0};

@@ -225,7 +225,7 @@ is outside this migration.
   `userspace/sdk/CMakeLists.txt`: SDK transport and compatible launch API.
 - `OceanLauncher/OceanLauncher/AppController.*`, `Main.qml`: registry, lifecycle,
   surface PID association and visual handoff, without application process ownership.
-- Files/Browser desktop metadata; `scripts/assemble-openwave-rootfs.py` requires
+- Files/Browser desktop metadata; `scripts/openwave-tool assemble-rootfs` requires
   appd and normalizes administrative trust-root permissions, preserving user data.
 
 `tests/` contains the target QEMU harness. It uses the real init, daemon, SDK,
@@ -239,7 +239,7 @@ QtTest are confined to the test image. See the final report in
 Run the reproducible suite with a new image path:
 
 ```bash
-scripts/test-appd.sh out/OpenWave-appd-test.img
+scripts/tests/test-appd.sh out/OpenWave-appd-test.img
 ```
 
 The helper refuses existing images and keeps QA binaries out of rootfs.
