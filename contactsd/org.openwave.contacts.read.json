@@ -1,0 +1,9 @@
+{
+  "id": "contacts.read",
+  "label": "See your contacts",
+  "description": "See the names, numbers, addresses and photos of all your contacts.",
+  "supported": true,
+  "queriers": [
+    { "service": "org.openwave.Contacts", "pidfile": "/run/openwave/contactsd.pid", "scope": "user" }
+  ]
+}

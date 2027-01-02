@@ -1,4 +1,4 @@
-DAEMONS := logger androidd audiod camerad connectivityd openwave-portal powerd timed wallpaperagentd xdg-desktop-portal-openwave
+DAEMONS := logger androidd audiod camerad connectivityd contactsd openwave-portal powerd timed wallpaperagentd xdg-desktop-portal-openwave
 
 .PHONY: all install clean $(DAEMONS)
 

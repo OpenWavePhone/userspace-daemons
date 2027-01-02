@@ -1,0 +1,9 @@
+{
+  "id": "contacts.write",
+  "label": "Change your contacts",
+  "description": "See all your contacts, and add, change and delete them.",
+  "supported": true,
+  "queriers": [
+    { "service": "org.openwave.Contacts", "pidfile": "/run/openwave/contactsd.pid", "scope": "user" }
+  ]
+}

@@ -1,0 +1,5 @@
+record=contactsd.pid
+unit=contactsd.service
+executable=/System/Services/contactsd
+uid=1000
+scope=system

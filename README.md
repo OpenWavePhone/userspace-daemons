@@ -11,6 +11,7 @@ The low-level system services of [OpenWave OS](https://github.com/OpenWavePhone/
 | `audiod` | `audiod` | Volume, audio output state and system sounds |
 | `camerad` | `camerad` | The camera: the live picture for applications, and the pictures they take |
 | `connectivityd` | `connectivityd` | Wi-Fi, Bluetooth and the device name |
+| `contactsd` | `contactsd` | The contacts: the database, photos, vCards and the names for numbers |
 | `logger` | `loggerd`, `loggerctl`, `diagbridge`, `diagshell` | Collects and reads system logs, and gives a sandboxed diagnostic shell |
 | `openwave-portal` | `openwave-portal` | OpenWave's file chooser and screenshot portal |
 | `permissiond` | `permissiond` | Application permissions |

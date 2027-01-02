@@ -1,0 +1,2 @@
+# The contacts and their photos. Created on the userdata image before the service starts.
+d /Data/System/Services/com.openwave.contactsd 0700 ocean ocean -

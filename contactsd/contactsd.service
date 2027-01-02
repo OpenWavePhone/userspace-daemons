@@ -1,0 +1,29 @@
+[Unit]
+Description=OpenWave contacts service
+Requires=dbus.socket openwave-identityd.socket
+After=dbus.service openwave-identityd.socket com.openwave.permissiond.service
+Wants=com.openwave.permissiond.service
+RequiresMountsFor=/Data/System/Services/com.openwave.contactsd
+
+[Service]
+Type=exec
+User=ocean
+Group=ocean
+# Qt looks for settings when it starts, and the ones of the user are none of its business.
+Environment=XDG_CONFIG_HOME=/Data/System/Services/com.openwave.contactsd
+ExecStartPre=/System/Services/openwave-register-service-identity --invalidate contactsd
+ExecStart=/System/Services/contactsd
+ExecStartPost=/System/Services/openwave-register-service-identity contactsd
+ExecStopPost=-/System/Services/openwave-register-service-identity --invalidate contactsd
+Restart=on-failure
+RestartSec=1
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
