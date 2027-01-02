@@ -8,7 +8,6 @@ PermissionRegistry::PermissionRegistry()
     add({"files.write", "Save files", "Allow creating new files in Downloads or folders you choose. Existing files will not be replaced.", true});
     add({"files.directory", "Choose folders", "Allow choosing folders and listing their names. Saving files requires separate authorization.", true});
     add({"files.library", "Read your home folder and Android User Data", "Allow reading, but never changing, the files in your home folder and Android User Data. The choice applies when the app starts.", true});
-    add({"camera", "Camera", "Use a camera through the system camera service."});
     add({"microphone", "Microphone", "Record audio through the system capture service."});
     add({"location", "Location", "Access location through the system location service."});
     add({"photos", "Photos and media library", "Access media through the system media service."});
@@ -17,7 +16,7 @@ PermissionRegistry::PermissionRegistry()
 }
 QStringList PermissionRegistry::builtInIds()
 {
-    return {"files.read", "files.write", "files.directory", "files.library", "camera", "microphone", "location", "photos", "notifications"};
+    return {"files.read", "files.write", "files.directory", "files.library", "microphone", "location", "photos", "notifications"};
 }
 bool PermissionRegistry::add(PermissionDefinition entry)
 {

@@ -9,6 +9,7 @@ The low-level system services of [OpenWave OS](https://github.com/OpenWavePhone/
 | `androidd` | `openwave-android-agent` | Starts, stops and clears Android support for Settings |
 | `appd` | `appd`, `openwave-launch`, `openwave-namespace-keeper` | Finds, launches and sandboxes applications |
 | `audiod` | `audiod` | Volume, audio output state and system sounds |
+| `camerad` | `camerad` | The camera: the live picture for applications, and the pictures they take |
 | `connectivityd` | `connectivityd` | Wi-Fi, Bluetooth and the device name |
 | `logger` | `loggerd`, `loggerctl`, `diagbridge`, `diagshell` | Collects and reads system logs, and gives a sandboxed diagnostic shell |
 | `openwave-portal` | `openwave-portal` | OpenWave's file chooser and screenshot portal |

@@ -29,12 +29,12 @@ private slots:
     }
     void registryWithoutProvidersNeverAuthorizesHardware() {
         PermissionRegistry registry;
-        QCOMPARE(registry.definition("camera").label, "Camera");
+        QCOMPARE(registry.definition("microphone").label, "Microphone");
         QVERIFY(registry.add({"sensors.future", "Future sensor", "A future protected sensor"}));
-        QVERIFY(!registry.add({"../camera", "Invalid", ""}));
-        QVERIFY(!registry.add({"camera\n", "Invalid", ""}));
+        QVERIFY(!registry.add({"../microphone", "Invalid", ""}));
+        QVERIFY(!registry.add({"microphone\n", "Invalid", ""}));
         QVERIFY(!PolicyStore::validPermission(QString("files.read") + QChar(0)));
-        QVERIFY(!registry.add({"camera", "Replacement", ""}));
+        QVERIFY(!registry.add({"microphone", "Replacement", ""}));
         QVERIFY(!PolicyStore::permissions().contains("sensors.future"));
     }
     static void writeExtension(const QString &directory, const QString &name, const QByteArray &json, mode_t mode = 0644) {
@@ -58,7 +58,7 @@ private slots:
     void extensionsAreRefusedUnlessTrustedAndWellFormed() {
         QTemporaryDir directory; QVERIFY(!chmod(QFile::encodeName(directory.path()).constData(), 0755));
         writeExtension(directory.path(), "group-writable.json", extension("a.one"), 0664);
-        writeExtension(directory.path(), "builtin.json", extension("camera"));
+        writeExtension(directory.path(), "builtin.json", extension("microphone"));
         writeExtension(directory.path(), "bad-path.json", extension("a.two", "{\"service\":\"x.y\",\"pidfile\":\"/tmp/x.pid\"}"));
         writeExtension(directory.path(), "bad-scope.json", extension("a.three", "{\"service\":\"x.y\",\"pidfile\":\"/run/openwave/x.pid\",\"scope\":\"root\"}"));
         writeExtension(directory.path(), "bad-service.json", extension("a.four", "{\"service\":\"../x\",\"pidfile\":\"/run/openwave/x.pid\"}"));

@@ -6,7 +6,8 @@
 The canonical interface is in `userspace/dbus/interfaces` and ships with the SDK.
 
 The implemented identifiers are `files.read`, `files.write`, and
-`files.directory`. Unknown identifiers are restricted. Camera, microphone,
+`files.directory`. Services add their own with a file in `/etc/openwave/permissions.d`:
+`camerad` adds `camera`. Unknown identifiers are restricted. Microphone,
 network, and other resources are not advertised as permission-controlled APIs.
 
 ## Identity and isolation

@@ -1,0 +1,9 @@
+{
+  "id": "camera",
+  "label": "Take pictures",
+  "description": "Show what the camera sees and take pictures. The camera turns off when you leave the application.",
+  "supported": true,
+  "queriers": [
+    { "service": "org.openwave.Camera", "pidfile": "/run/openwave/camerad.pid", "scope": "user" }
+  ]
+}

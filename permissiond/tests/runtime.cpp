@@ -240,23 +240,23 @@ int coordinator(QGuiApplication &app) {
     for (const auto &key : {"noResolve", "noBroker", "noAdmin", "noRevoke", "noDirect", "noDatabase", "noForgedPrompt", "noPrivateLifecycle"}) check(identity.value(key).toBool(), key);
     check(identity.value("seccomp").toInt() == 2 && identity.value("clone3Filtered").toBool(), "real seccomp filter is installed before application code");
     const auto declaredRows = permissions(client, "ListApplicationsPermissions", {}).value(0).toList();
-    bool cameraDeclared = false;
+    bool microphoneDeclared = false;
     for (const auto &row : declaredRows) {
         const auto value = row.toMap();
-        if (value.value("application") == a && value.value("permission") == "camera")
-            cameraDeclared = value.value("declared").toBool() && !value.value("supported").toBool();
+        if (value.value("application") == a && value.value("permission") == "microphone")
+            microphoneDeclared = value.value("declared").toBool() && !value.value("supported").toBool();
     }
-    check(cameraDeclared, "verified installation declarations include unavailable capabilities");
+    check(microphoneDeclared, "verified installation declarations include unavailable capabilities");
     const auto audio = command(a, "audio").value("audioFlags").toInt();
     check((audio & 31) == 31 && !(audio & 1792), "isolated playback works while audio capture, monitor ports, and unsafe factories remain inaccessible");
-    check(command(a, "check", "camera").value("state").toString() == "restricted", "unsupported resources are restricted");
-    check(command(a, "request", "camera").value("state").toString() == "restricted", "unsupported requested permission remains restricted");
+    check(command(a, "check", "microphone").value("state").toString() == "restricted", "unsupported resources are restricted");
+    check(command(a, "request", "microphone").value("state").toString() == "restricted", "unsupported requested permission remains restricted");
     auto requestedAt = [&](const QString &app, const QString &permission) {
         const auto rows = permissions(client, "ListApplicationsPermissions", {}).value(0).toList();
         for (const auto &value : rows) { const auto row = value.toMap(); if (row.value("application") == app && row.value("permission") == permission) return row.value("requestedAt").toLongLong(); }
         return qint64(0);
     };
-    check(requestedAt(a, "camera") > 0 && requestedAt(b, "camera") == 0 && requestedAt(a, "files.read") == 0,
+    check(requestedAt(a, "microphone") > 0 && requestedAt(b, "microphone") == 0 && requestedAt(a, "files.read") == 0,
         "Settings sees actual requests without inventing requests for other apps or permissions");
     write("/tmp/permission-qa-choice", "hold");
     const auto forged = command(a, "forge");
@@ -292,7 +292,7 @@ int coordinator(QGuiApplication &app) {
     check(pid("/run/openwave/permissiond.pid") != daemon, "PID 1 restarts permissiond");
     check(command(a, "check", "files.read").value("state").toString() == "granted", "permanent decisions survive a daemon restart");
     check(command(a, "check", "files.directory").value("state").toString() == "granted", "session decisions survive a daemon restart in the same session");
-    check(requestedAt(a, "camera") > 0 && requestedAt(a, "files.read") > 0 && requestedAt(a, "files.write") > 0,
+    check(requestedAt(a, "microphone") > 0 && requestedAt(a, "files.read") > 0 && requestedAt(a, "files.write") > 0,
         "requested permission metadata survives restart and one-time consumption");
     opened = command(a, "open"); check(opened.value("contents").toString() == "selected-file", "broker reconnects after permissiond restart");
     const auto child = command(a, "child"); check(child.value("hasDescriptor").toBool(), "application retained a real granted descriptor");

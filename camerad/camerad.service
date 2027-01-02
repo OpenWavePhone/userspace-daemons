@@ -1,0 +1,25 @@
+[Unit]
+Description=OpenWave camera service
+Requires=dbus.socket openwave-identityd.socket
+After=dbus.service openwave-identityd.socket com.openwave.permissiond.service
+Wants=com.openwave.permissiond.service
+
+[Service]
+Type=exec
+User=ocean
+Group=ocean
+SupplementaryGroups=video
+ExecStartPre=/System/Services/openwave-register-service-identity --invalidate camerad
+ExecStart=/System/Services/camerad
+ExecStartPost=/System/Services/openwave-register-service-identity camerad
+ExecStopPost=-/System/Services/openwave-register-service-identity --invalidate camerad
+Restart=on-failure
+RestartSec=1
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

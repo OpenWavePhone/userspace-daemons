@@ -1,0 +1,5 @@
+record=camerad.pid
+unit=camerad.service
+executable=/System/Services/camerad
+uid=1000
+scope=system
