@@ -67,6 +67,10 @@ gboolean appd_configuration(Manager *m, const char *path, GError **error)
     m->shutdown_ms = deadline ? CLAMP(deadline, 100, 30000) : 5000;
     gint limit = g_key_file_get_integer(config, "Isolation", "MaxProcesses", NULL);
     m->pids_max = limit ? CLAMP(limit, 64, 65536) : 512;
+    gint seconds = g_key_file_get_integer(config, "Background", "FinishSeconds", NULL);
+    m->finish_seconds = seconds ? CLAMP(seconds, 1, 600) : 10;
+    gint pause = g_key_file_get_integer(config, "Background", "RefreshSeconds", NULL);
+    m->refresh_seconds = pause ? CLAMP(pause, 10, 86400) : 900;
     char *language = g_key_file_get_string(config, "Desktop", "Language", NULL);
     m->desktop = desktop_paths_new(m->home, m->uid, m->gid, "OpenWave", NULL, NULL, language ? language : getenv("LANG"));
     g_free(language);
@@ -216,6 +220,8 @@ GVariant *appd_info(Manager *m, App *a, Instance *instance)
     g_variant_builder_add(&info, "{sv}", "singleInstance", g_variant_new_boolean(a->single));
     g_variant_builder_add(&info, "{sv}", "drawUnderStatusBar", g_variant_new_boolean(a->under_status_bar));
     g_variant_builder_add(&info, "{sv}", "windowless", g_variant_new_boolean(a->windowless));
+    g_variant_builder_add(&info, "{sv}", "backgroundRefresh", g_variant_new_boolean(a->background_refresh));
+    g_variant_builder_add(&info, "{sv}", "activity", g_variant_new_string(appd_activity(instance)));
     g_variant_builder_add(&info, "{sv}", "uiScale", g_variant_new_int32(a->ui_scale > 0 ? a->ui_scale : 1));
     appd_info_desktop(&info, a);
     return g_variant_builder_end(&info);

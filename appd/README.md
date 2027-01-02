@@ -47,6 +47,7 @@ canonical contract lives in `userspace/dbus/interfaces/org.openwave.Applications
 | Activate | app ID | request focus of an existing instance |
 | Terminate | app ID | begin shutdown of all instances |
 | RegisterShell | none | authenticate supervised Ocean |
+| SetApplicationsOnScreen | app IDs | registered shell only: everything else may sleep |
 | SetSessionReady | boolean | actual Wayland readiness |
 | CommitLaunch | ticket | execute after loading transition; PID |
 | CancelLaunch | ticket | discard handoff |
@@ -131,7 +132,7 @@ may call `SetPreferenceBool(key, b)`, `SetPreferenceString(key, s)`,
 refused.
 
 Only these keys are accepted: `accessibility/reduceMotion`,
-`accessibility/largeText`, `device/name` (1–64 characters, no control
+`accessibility/largeText`, `applications/wakeUps`, `device/name` (1–64 characters, no control
 characters), `quickmenu/applets/order` (up to 128 ids), `appearance/favorites` (up to 128 ids)
 and `quickmenu/applets/state/<id>`; ids match `[A-Za-z0-9._-]{1,64}` and may not
 start with a dot. `ResetPreferenceGroup` accepts only `quickmenu/applets`.
@@ -141,7 +142,7 @@ The change is merged into the private `<home>/.config/OpenWave/settings.ini`
 in the same directory, chowned to the session user, mode 0600, fsynced and
 renamed over the original. An unreadable or symlinked file is refused rather
 than replaced. appd then republishes the mirror immediately; the mirror carries
-the accessibility flags, `device/name`, `appearance/favorites` and the `quickmenu` group.
+the accessibility flags, `applications/wakeUps`, `device/name`, `appearance/favorites` and the `quickmenu` group.
 
 `tests/preferences/test.cpp` covers key validation, string quoting, QSettings
 round trips, group reset, refusal to clobber and the mirror contents. Build it
@@ -227,6 +228,38 @@ it that way; they are recognised as the app they are.
 
 If the shell disappears, appd disables launch, drops handoffs and shuts down app
 groups: old Wayland connections cannot be adopted by a replacement shell.
+
+## Applications in the background
+
+An application that leaves the screen has 10 seconds to finish what it does. Then it sleeps: appd freezes its control
+group with everything in it, and pushes its own data out, to compressed memory where the phone has some. Libraries and
+files stay, because other applications use them too. It wakes at once when it is opened again, gets a file or a link,
+or has to end. For ending it gets twice the usual time, because its data has to come back first. A new application has
+30 seconds until its window has to be on the screen.
+
+A sleeping application can't do anything. If it has to look for news from time to time, it says so in its
+`Application.toml`:
+
+```toml
+background_refresh = true
+```
+
+appd then wakes it every 15 minutes, for 20 seconds at most, and one application at a time. The application gets the
+command `refresh` over its channel, which the SDK's `BackgroundRefresh` passes on. It sleeps again as soon as it has
+answered.
+
+- The user can turn this off for all applications: Settings → Apps → Background apps → App wake-ups, the preference
+  `applications/wakeUps`. They still sleep then, but only wake when they are opened.
+- The registered shell says with `SetApplicationsOnScreen` what the user sees. Under a shell that doesn't register,
+  nobody sleeps.
+- System applications without a window never sleep. Android applications are left to Android.
+- Downloads, copying and music stop as well, and go on when the application is opened again.
+- What was copied in a sleeping application can still be pasted, because Ocean keeps a copy.
+- `activity` in an application's dictionary is `on-screen`, `finishing`, `asleep` or `refreshing`.
+- `loggerctl --code app.background` tells who slept and woke when, and how much memory each one has given back.
+- `FinishSeconds` and `RefreshSeconds` in `/etc/openwave/appd.conf` change the times.
+
+`background.c` does all of this, and `tests/background.c` tests it.
 
 ## Trust boundary
 

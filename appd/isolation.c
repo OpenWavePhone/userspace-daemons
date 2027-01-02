@@ -378,6 +378,7 @@ gboolean appd_publish_preferences(gpointer data)
     char *path = private_preferences_path(manager);
     GKeyFile *private = g_key_file_new();
     g_key_file_load_from_file(private, path, 0, NULL); g_free(path);
+    appd_allow_refresh(manager, appd_preferences_wake_ups(private));
     gsize length; char *contents = appd_preferences_public(private, &length);
     if (g_strcmp0(manager->public_preferences, contents)) {
         if (g_file_set_contents("/run/openwave/public-preferences.ini", contents, length, NULL)

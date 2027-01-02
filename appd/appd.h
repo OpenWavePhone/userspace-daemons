@@ -21,6 +21,9 @@ typedef struct App App;
 typedef struct Instance Instance;
 typedef struct Manager Manager;
 
+/* What an application may do at the moment. background.c decides it. */
+typedef enum { APPD_ON_SCREEN, APPD_FINISHING, APPD_ASLEEP, APPD_REFRESHING } AppdActivity;
+
 struct App {
     char *id;
     char *name;
@@ -38,6 +41,7 @@ struct App {
     gboolean single;
     gboolean under_status_bar;
     gboolean windowless;
+    gboolean background_refresh;
     int ui_scale;
     gboolean library_decided;
     gboolean library_granted;
@@ -81,6 +85,10 @@ struct Instance {
     char *launch_id;
     gint64 launch_requested;
     gint64 launched_at;
+    AppdActivity activity;
+    guint rest_timer;
+    GCancellable *squeeze;
+    gint64 asleep_since;
 };
 
 struct Manager {
@@ -100,6 +108,11 @@ struct Manager {
     char *cgroup_root;
     guint shutdown_ms;
     guint pids_max;
+    char **on_screen; /* applications; NULL if the shell doesn't say */
+    guint finish_seconds;
+    guint refresh_seconds;
+    guint refresh_timer;
+    gboolean no_refresh; /* the user has turned it off */
     gboolean ready;
     gboolean quitting;
     GPtrArray *monitors;
@@ -154,6 +167,14 @@ char *appd_deliver_file(Instance *instance, const char *path, GError **error);
 gboolean appd_launch_file(Manager *manager, App *app, const char *path, GError **error);
 void appd_activate(Manager *manager, Instance *instance, char **arguments);
 void appd_terminate(Manager *manager, App *app);
+void appd_ask_to_refresh(Instance *instance, guint milliseconds);
+void appd_wake(Instance *instance);
+void appd_started(Instance *instance);
+void appd_forget(Instance *instance);
+void appd_refreshed(Instance *instance);
+void appd_allow_refresh(Manager *manager, gboolean allowed);
+void appd_set_on_screen(Manager *manager, char **ids);
+const char *appd_activity(Instance *instance);
 void appd_renderer_lost(Manager *manager);
 gboolean appd_session_update(gpointer manager);
 void appd_stop_all(Manager *manager);

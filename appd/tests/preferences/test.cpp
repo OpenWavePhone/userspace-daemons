@@ -59,6 +59,8 @@ int main()
     check(!appd_preference_valid_id(std::string(65, 'a').c_str()), "long id");
 
     check(appd_preference_allowed(APPD_PREFERENCE_BOOL, "accessibility/reduceMotion"), "reduceMotion allowed");
+    check(appd_preference_allowed(APPD_PREFERENCE_BOOL, "applications/wakeUps"), "wakeUps allowed");
+    check(!appd_preference_allowed(APPD_PREFERENCE_STRING, "applications/wakeUps"), "wakeUps isn't a text");
     check(appd_preference_allowed(APPD_PREFERENCE_BOOL, "quickmenu/applets/state/wifi"), "applet state allowed");
     check(!appd_preference_allowed(APPD_PREFERENCE_BOOL, "quickmenu/applets/state/"), "empty state id");
     check(!appd_preference_allowed(APPD_PREFERENCE_BOOL, "quickmenu/applets/state/a/b"), "nested state id");
@@ -167,6 +169,16 @@ int main()
     check(g_key_file_load_from_data(copy, shared, length, G_KEY_FILE_NONE, nullptr), "mirror parses");
     check(g_key_file_get_boolean(copy, "accessibility", "reduceMotion", nullptr), "mirror reduceMotion");
     check(!g_key_file_get_boolean(copy, "accessibility", "largeText", nullptr), "mirror largeText defaults false");
+    check(g_key_file_get_boolean(copy, "applications", "wakeUps", nullptr), "mirror wakeUps defaults true");
+    check(appd_preferences_wake_ups(file), "applications wake up by themselves");
+    g_key_file_set_value(file, "applications", "wakeUps", "perhaps");
+    check(appd_preferences_wake_ups(file), "also when the file says nonsense");
+    g_key_file_set_boolean(file, "applications", "wakeUps", FALSE);
+    check(!appd_preferences_wake_ups(file), "unless the user has turned it off");
+    gsize later = 0;
+    char *again = appd_preferences_public(file, &later);
+    check(strstr(again, "wakeUps=false") != nullptr, "mirror wakeUps off");
+    g_free(again);
     char *name = g_key_file_get_value(copy, "device", "name", nullptr);
     check(name && !strcmp(name, "Phone"), "mirror device name");
     g_free(name);

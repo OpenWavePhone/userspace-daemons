@@ -93,7 +93,7 @@ extern "C" App *appd_read_bundle(const char *directory)
     }
     const QString icon = object.value("icon").toString();
     if (!icon.isEmpty() && (!relative(icon) || !installedPath(bundle + '/' + icon, false))) return nullptr;
-    for (const auto key : {"singleInstance", "acceptsPaths", "drawUnderStatusBar", "windowless"})
+    for (const auto key : {"singleInstance", "acceptsPaths", "drawUnderStatusBar", "windowless", "backgroundRefresh"})
         if (object.contains(key) && !object.value(key).isBool()) return nullptr;
     if (object.value("windowless").toBool(false) && (!bundle.startsWith("/System/Applications/") || object.value("type").toString() != "system"))
         return reject("only system applications may run without a window");
@@ -158,6 +158,7 @@ extern "C" App *appd_read_bundle(const char *directory)
     app->paths = object.value("acceptsPaths").toBool(false);
     app->under_status_bar = object.value("drawUnderStatusBar").toBool(false);
     app->windowless = object.value("windowless").toBool(false);
+    app->background_refresh = object.value("backgroundRefresh").toBool(false);
     app->ui_scale = object.value("uiScale").toInt(1);
     app->state = g_strdup("Stopped"); app->error = g_strdup("");
     return app;

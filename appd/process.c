@@ -192,6 +192,7 @@ static void exited(GPid pid, gint status, gpointer data)
     appd_trace(expected ? 1 : 4, "app.instance.exit", instance->launch_id, app->id, "exit",
         instance->stopping ? "stopped" : expected ? "exited" : "crashed", instance->launched_at, (guint)pid, exit_detail);
     if (instance->deadline) g_source_remove(instance->deadline);
+    appd_forget(instance);
     kill(-pid, SIGKILL);
     kill_cgroup(instance->cgroup);
     journal(instance, TRUE);
@@ -262,6 +263,8 @@ typedef struct {
     char *app_id;
     char **arguments;
     gboolean quit;
+    gboolean refresh;
+    guint patience;
     guint retries;
     GCancellable *cancel;
     guint timeout;
@@ -290,7 +293,7 @@ static void command_done(Command *c, gboolean success)
     if (c->timeout) { g_source_remove(c->timeout); c->timeout = 0; }
     g_clear_object(&c->connection); g_clear_object(&c->cancel);
     Instance *instance = command_instance(c);
-    if (!success && instance && !c->quit && !instance->stopping && c->retries--) {
+    if (!success && instance && !c->quit && !c->refresh && !instance->stopping && c->retries--) {
         g_timeout_add(100, retry_command, c); return;
     }
     if (c->quit) {
@@ -303,7 +306,8 @@ static void command_done(Command *c, gboolean success)
             g_warning("appd: control quit-noack-exited appId=%s pid=%d", c->app_id, c->pid);
         }
     }
-    if (instance && !c->quit && !instance->stopping) {
+    if (c->refresh) { if (instance) appd_refreshed(instance); }
+    else if (instance && !c->quit && !instance->stopping) {
         if (success) appd_emit(c->manager, "ActivationRequested", g_variant_new("(su)", instance->app->id, c->pid));
         else appd_emit(c->manager, "OperationFailed", g_variant_new("(ss)", instance->app->id, "Application activation endpoint is unavailable"));
     }
@@ -355,7 +359,7 @@ static void send_command(Command *c)
     if (!command_instance(c)) { command_done(c, FALSE); return; }
     c->cancel = g_cancellable_new();
     c->reply_size = 0;
-    c->timeout = g_timeout_add(1000, command_timeout, c);
+    c->timeout = g_timeout_add(c->patience, command_timeout, c);
     char *path = g_strdup_printf("%s/openwave-app-%d.socket", command_instance(c)->runtime, c->pid);
     GSocketAddress *address = g_unix_socket_address_new(path); g_free(path);
     GSocketClient *client = g_socket_client_new();
@@ -372,10 +376,20 @@ static void quote(GString *text, const char *value)
     }
     g_string_append_c(text, '"');
 }
-static void command(Instance *instance, char **arguments, gboolean quit)
+static Command *command_new(Instance *instance, guint patience)
 {
     Command *c = g_new0(Command, 1); c->manager = instance->manager; c->pid = instance->pid;
-    c->app_id = g_strdup(instance->app->id);
+    c->app_id = g_strdup(instance->app->id); c->patience = patience;
+    return c;
+}
+void appd_ask_to_refresh(Instance *instance, guint milliseconds)
+{
+    Command *c = command_new(instance, milliseconds);
+    c->refresh = TRUE; c->message = g_strdup("{\"command\":\"refresh\"}\n"); send_command(c);
+}
+static void command(Instance *instance, char **arguments, gboolean quit, guint patience)
+{
+    Command *c = command_new(instance, patience);
     c->quit = quit; c->retries = quit ? 0 : 8; c->arguments = g_strdupv(arguments);
     GString *json = g_string_new(quit ? "{\"command\":\"quit\"}\n" : "{\"command\":\"activate\",\"arguments\":[");
     if (!quit) {
@@ -390,7 +404,8 @@ static void command(Instance *instance, char **arguments, gboolean quit)
 
 void appd_activate(Manager *m, Instance *instance, char **arguments)
 {
-    if (arguments && arguments[0]) command(instance, arguments, FALSE);
+    appd_wake(instance);
+    if (arguments && arguments[0]) command(instance, arguments, FALSE, 1000);
     else appd_emit(m, "ActivationRequested", g_variant_new("(su)", instance->app->id, instance->pid));
 }
 
@@ -571,7 +586,7 @@ static gboolean launch_inner(Manager *m, App *app, char **arguments, gboolean fi
     instance->launched_at = g_get_monotonic_time();
     appd_trace(1, "app.launch.exec", m->launch_id, app->id, "exec", "started", m->launch_requested,
         (guint)instance->pid, "Application process started");
-    g_ptr_array_add(m->instances, instance); journal(instance, FALSE);
+    g_ptr_array_add(m->instances, instance); journal(instance, FALSE); appd_started(instance);
     appd_state(m, app, "Running", "");
     appd_services_event(m, "ApplicationLaunched", app, instance);
     appd_emit(m, "ApplicationStarted", g_variant_new("(su)", app->id, instance->pid));
@@ -601,8 +616,11 @@ void appd_terminate(Manager *m, App *app)
         Instance *instance = g_ptr_array_index(m->instances, i);
         if (instance->app != app || instance->stopping) continue;
         instance->stopping = TRUE;
-        instance->deadline = g_timeout_add(m->shutdown_ms, force_exit, instance);
-        command(instance, NULL, TRUE);
+        /* Whoever slept has to get its memory back first. */
+        guint times = instance->activity == APPD_ASLEEP ? 2 : 1;
+        appd_wake(instance);
+        instance->deadline = g_timeout_add(times * m->shutdown_ms, force_exit, instance);
+        command(instance, NULL, TRUE, times * 1000);
     }
     appd_state(m, app, appd_instance(m, app) ? "Stopping" : "Stopped", "");
 }
@@ -616,6 +634,7 @@ void appd_renderer_lost(Manager *m)
 {
     m->ready = FALSE; m->renderer_pid = 0; m->shell_pid = 0; g_clear_pointer(&m->renderer, g_free);
     g_hash_table_remove_all(m->pending);
+    appd_set_on_screen(m, NULL);
     appd_stop_all(m);
 }
 void appd_recover(Manager *m)

@@ -1,5 +1,5 @@
 #!/bin/bash
-# test-units.sh: parts of appd by themselves: the environment and the output of applications, accounts, and manifests
+# test-units.sh: parts of appd by themselves: the environment and the output of applications, what they do in the background, accounts, and manifests
 source "$(dirname "$0")/../../../../scripts/tests/checks.sh"
 source "$root/scripts/tests/target.sh"
 appd=$root/userspace/daemons/appd tests=$root/userspace/daemons/appd/tests
@@ -7,6 +7,7 @@ glib="gio-2.0 gio-unix-2.0" selinux="-I$root/userspace/security/selinux"
 compile environment "$glib" "$selinux" "$tests/environment.c" & environment=$!
 compile output "$glib" "$selinux" "$tests/output.c" & output=$!
 compile accounts "$glib" "$selinux" "$tests/accounts.c" & accounts=$!
+compile background "$glib" "$tests/background.c" "$appd/background.c" & background=$!
 compile manifests "$glib Qt6Core libselinux" "-I$appd" "$tests/registry-contract/manifests.cpp" "$appd"/{manifest.cpp,registry.c,identity.c,desktop.c,desktop-registry.c,user-entries.c,android-support.c} & manifests=$!
 
 # The environment, and what an application writes
@@ -19,6 +20,10 @@ check "is reported in one line" same "$(wc -l < written)" 1
 check "that names the application" same "$(cut -c 1-54 written)" 'appd: child appId=org.openwave.test pid=123 stderr="xx'
 check "doesn't pretend to be more lines" holds written '\nforged-line\t\"quoted\"\n'
 check "and isn't long" test "$(wc -c < written)" -lt 8400
+
+# What happens to applications that aren't on the screen. The clock runs, so this takes 25 seconds.
+wait $background
+check "sleep and refresh in the background" env TMPDIR="$work" bash -c './background 2> /dev/null'
 
 # Accounts. fakeroot lets the test create files of other users.
 wait $accounts
@@ -62,6 +67,8 @@ umask 022
 bundle System/Applications org.example.system
 bundle Applications org.example.user
 bundle System/Applications org.example.quiet 'type: "system", windowless: true'
+bundle Applications org.example.news 'backgroundRefresh: true'
+bundle Applications org.example.badnews 'backgroundRefresh: "often"'
 bundle Applications org.example.hidden 'type: "application", windowless: true'
 bundle System/Applications org.example.duplicate
 bundle Applications org.example.duplicate

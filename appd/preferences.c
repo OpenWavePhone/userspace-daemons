@@ -7,7 +7,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static const char *const bool_keys[] = {"accessibility/reduceMotion", "accessibility/largeText", NULL};
+static const char *const bool_keys[] = {"accessibility/reduceMotion", "accessibility/largeText", "applications/wakeUps", NULL};
 static const char *const string_keys[] = {"device/name", NULL};
 static const char *const list_keys[] = {"quickmenu/applets/order", "appearance/favorites", NULL};
 static const char *const reset_groups[] = {"quickmenu/applets", NULL};
@@ -223,12 +223,21 @@ static void copy_group(GKeyFile *from, GKeyFile *to, const char *group, const ch
     g_strfreev(keys);
 }
 
+/* Yes, unless the user has turned it off. */
+gboolean appd_preferences_wake_ups(GKeyFile *file)
+{
+    g_autoptr(GError) missing = NULL;
+    gboolean allowed = g_key_file_get_boolean(file, "applications", "wakeUps", &missing);
+    return missing || allowed;
+}
+
 char *appd_preferences_public(GKeyFile *private_file, gsize *length)
 {
     GKeyFile *shared = g_key_file_new();
     const char *flags[] = {"reduceMotion", "largeText", NULL};
     for (guint i = 0; flags[i]; ++i)
         g_key_file_set_boolean(shared, "accessibility", flags[i], g_key_file_get_boolean(private_file, "accessibility", flags[i], NULL));
+    g_key_file_set_boolean(shared, "applications", "wakeUps", appd_preferences_wake_ups(private_file));
     copy_group(private_file, shared, "device", "name");
     copy_group(private_file, shared, "appearance", "favorites");
     copy_group(private_file, shared, "quickmenu", NULL);

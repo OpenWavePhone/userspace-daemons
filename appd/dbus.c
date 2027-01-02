@@ -521,6 +521,13 @@ static void method(GDBusConnection *connection, const char *sender, const char *
         }
         g_dbus_method_invocation_return_value(call, NULL); return;
     }
+    if (!strcmp(member, "SetApplicationsOnScreen")) {
+        if (!renderer) { failure(call, "Only the registered compositor can tell what is on the screen"); return; }
+        g_auto(GStrv) ids = NULL;
+        g_variant_get(parameters, "(^as)", &ids);
+        appd_set_on_screen(m, ids);
+        g_dbus_method_invocation_return_value(call, NULL); return;
+    }
     if (!strcmp(member, "ShowApplicationDetails")) {
         if (!renderer) { failure(call, "Only the registered compositor can ask Settings to show an application"); return; }
         const char *id; g_variant_get(parameters, "(&s)", &id);

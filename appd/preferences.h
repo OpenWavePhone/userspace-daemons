@@ -29,6 +29,7 @@ gboolean appd_preference_valid_id(const char *id);
 gboolean appd_preference_allowed(AppdPreferenceKind kind, const char *key);
 char *appd_preference_encode_string(const char *value);
 gboolean appd_preferences_apply(const char *path, uid_t owner, gid_t group, const AppdPreferenceChange *change, GError **error);
+gboolean appd_preferences_wake_ups(GKeyFile *file);
 char *appd_preferences_public(GKeyFile *private_file, gsize *length);
 
 G_END_DECLS

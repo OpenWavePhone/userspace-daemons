@@ -77,6 +77,8 @@ Before storage, Logger replaces control characters, rejects identifier fields th
 | `app.launch.android` | Android activity requested |
 | `app.launch.failed` | Any launch failure, with the reason |
 | `app.instance.exit` | Process exited (`exited`, `stopped` or `crashed`); `duration_us` is its lifetime |
+| `app.background.sleep` / `app.background.wake` | An application off the screen sleeps, or wakes up (`status`: `on-screen`, `finishing` or `refreshing`) |
+| `app.background.memory` | How much memory a sleeping application has given back |
 | `app.package.start` / `app.package.finish` | Install, update or remove transaction |
 
 ## Reading
