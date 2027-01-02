@@ -34,6 +34,8 @@ private:
     QContact find(const QString &id);
     QList<QContact> all();
     void write(QContact *contact);
+    // Without ids, everything that is deleted
+    void forget(const QList<QContactId> &ids = {});
     void read();
     void changed();
 

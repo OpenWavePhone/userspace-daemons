@@ -212,6 +212,43 @@ static void strangers(void)
     g_assert_cmpuint(count(), ==, 0);
 }
 
+/* The shell may only ask who is calling. All connections of this process are the shell's as long as the file has its number. */
+static void shell(void)
+{
+    const char *file = g_getenv("CONTACTS_SHELL"), *const number[] = {"+442079460958", NULL};
+    g_autofree char *id = save(own, "{'first': <'Ada'>, 'phones': <[('work', 'mobile', '+44 20 7946 0958')]>}");
+    int photo = file_with(picture, sizeof(picture));
+    g_variant_unref(ask_with(own, "SetPhoto", g_variant_new("(sh)", id, 0), photo, NULL, NULL));
+    ask(stranger, "Match", g_variant_new("(^as)", number), "NoAccess");
+    g_autofree char *pid = g_strdup_printf("%d", getpid());
+    g_assert_true(g_file_set_contents(file, pid, -1, NULL));
+    g_autoptr(GVariant) reply = ask(stranger, "Match", g_variant_new("(^as)", number), NULL);
+    const char *name;
+    g_autoptr(GVariant) found = g_variant_get_child_value(reply, 0);
+    g_variant_get_child(found, 0, "(&s&s&s)", NULL, &name, NULL);
+    g_assert_cmpstr(name, ==, "Ada");
+    g_autoptr(GUnixFDList) files = NULL;
+    g_variant_unref(ask_with(stranger, "GetPhoto", g_variant_new("(s)", id), -1, &files, NULL));
+    gsize size;
+    g_autofree char *bytes = content(files, &size);
+    g_assert_cmpmem(bytes, size, picture, sizeof(picture));
+    access_is(stranger, "none");
+    ask(stranger, "List", NULL, "NoAccess");
+    ask(stranger, "ListBooks", NULL, "NoAccess");
+    ask(stranger, "Get", g_variant_new("(s)", id), "NoAccess");
+    ask(stranger, "Export", g_variant_new("(as)", NULL), "NoAccess");
+    ask(stranger, "Save", g_variant_new("(@a{sv})", fields("{'first': <'Eve'>}")), "NoAccess");
+    ask(stranger, "Remove", g_variant_new("(^as)", (const char *[]){id, NULL}), "NoAccess");
+    ask(stranger, "RemovePhoto", g_variant_new("(s)", id), "NoAccess");
+    ask_with(stranger, "SetPhoto", g_variant_new("(sh)", id, 0), photo, NULL, "NoAccess");
+    ask_with(stranger, "Import", g_variant_new("(h)", 0), photo, NULL, "NoAccess");
+    g_assert_true(g_file_set_contents(file, "1", -1, NULL));
+    ask(stranger, "Match", g_variant_new("(^as)", number), "NoAccess");
+    ask(stranger, "GetPhoto", g_variant_new("(s)", id), "NoAccess");
+    close(photo);
+    remove_all();
+}
+
 static void editing(void)
 {
     g_autofree char *id = save(own, "{'prefix': <'Dr.'>, 'first': <' Şule '>, 'middle': <'N.'>, 'last': <'Öztürk'>, 'company': <'Jackson Ltd'>,"
@@ -473,12 +510,19 @@ static void many(void)
     g_string_free(text, TRUE);
 }
 
-/* These two are for a service that stops in between. */
+/* These are for what the service keeps in its files. */
 static void leave(void)
 {
     g_autofree char *id = save(own, "{'first': <'Still'>, 'last': <'Here'>, 'phones': <[('home', 'mobile', '555 0102')]>}");
     int file = file_with(picture, sizeof(picture));
     g_variant_unref(ask_with(own, "SetPhoto", g_variant_new("(sh)", id, 0), file, NULL, NULL));
+}
+/* Another number for a while, which is then gone */
+static void change_number(void)
+{
+    g_autofree char *id = called("Still Here");
+    g_free(change(own, id, "{'phones': <[('home', 'mobile', '555 0199')]>, 'note': <'555 0199'>}"));
+    g_free(change(own, id, "{'phones': <[('home', 'mobile', '555 0102')]>, 'note': <''>}"));
 }
 static void find(void)
 {
@@ -498,8 +542,8 @@ int main(int words, char **word)
     GThread *thread = g_thread_new("services", serve, ready);
     g_async_queue_pop(ready);
     if (only_serve) { g_thread_join(thread); return 0; }
-    static const struct { const char *name; void (*run)(void); } tests[] = {{"strangers", strangers}, {"editing", editing}, {"photos", photos},
-        {"numbers", numbers}, {"cards", cards}, {"many", many}, {"leave", leave}, {"find", find}};
+    static const struct { const char *name; void (*run)(void); } tests[] = {{"strangers", strangers}, {"shell", shell}, {"editing", editing}, {"photos", photos},
+        {"numbers", numbers}, {"cards", cards}, {"many", many}, {"leave", leave}, {"change", change_number}, {"find", find}};
     for (gsize i = 0; i < G_N_ELEMENTS(tests); ++i) if (!strcmp(tests[i].name, word[1])) { tests[i].run(); return 0; }
     return 2;
 }

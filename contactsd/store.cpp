@@ -19,6 +19,7 @@
 #include <QVersitReader>
 #include <QVersitWriter>
 #include <QBuffer>
+#include <qtcontacts-extensions_manager_impl.h>
 #include <unistd.h>
 
 QTVERSIT_USE_NAMESPACE
@@ -96,7 +97,8 @@ Store::Store(const QString &folder) : m_folder(folder)
         QMap<QString, QString>{{QStringLiteral("nonprivileged"), QStringLiteral("true")}});
     if (m_manager->managerName() != QLatin1String("org.nemomobile.contacts.sqlite") || m_manager->error() != QContactManager::NoError)
         throw Problem{"Failed", QStringLiteral("The database can't be opened")};
-    // Photos whose contact is gone, because the service was stopped in between
+    // Contacts and photos that are left over, because the service was stopped in between
+    forget();
     QStringList used;
     for (const QContact &contact : all()) used.append(cardPhoto(contact));
     for (const QString &name : QDir(folder + QStringLiteral("/photos")).entryList(QDir::Files | QDir::Hidden))
@@ -190,10 +192,24 @@ GVariant *Store::books()
     return g_variant_builder_end(&list);
 }
 
+// The engine only marks what is deleted or replaced, because an address book on the network would have to hear of it. Nobody has to
+// hear of changes in the phone's own book, so they are erased there.
+void Store::forget(const QList<QContactId> &ids)
+{
+    auto *engine = QtContactsSqliteExtensions::contactManagerEngine(*m_manager);
+    QContactManager::Error error = QContactManager::NotSupportedError;
+    if (!engine || !(ids.isEmpty() ? engine->clearChangeFlags(m_manager->defaultCollectionId(), &error) : engine->clearChangeFlags(ids, &error)))
+        qWarning("contactsd: deleted data can't be erased now (%d)", error);
+}
+
 void Store::write(QContact *contact)
 {
     changed();
-    if (m_manager->saveContact(contact)) return;
+    const bool fresh = contact->id().isNull();
+    if (m_manager->saveContact(contact)) {
+        if (!fresh && contact->collectionId() == m_manager->defaultCollectionId()) forget({contact->id()});
+        return;
+    }
     if (m_manager->error() == QContactManager::DoesNotExistError) missing();
     throw Problem{"Failed", QStringLiteral("The contact can't be saved (%1)").arg(m_manager->error())};
 }
@@ -221,9 +237,11 @@ void Store::remove(const QStringList &ids)
         names.append(cardPhoto(contact));
     }
     changed();
-    for (const QList<QContactId> &list : std::as_const(books))
-        if (!m_manager->removeContacts(list))
+    for (auto book = books.cbegin(); book != books.cend(); ++book) {
+        if (!m_manager->removeContacts(*book))
             throw Problem{"Failed", QStringLiteral("The contacts can't be deleted (%1)").arg(m_manager->error())};
+        if (book.key() == m_manager->defaultCollectionId()) forget(*book);
+    }
     for (const QString &name : std::as_const(names)) photos.drop(name);
 }
 

@@ -1,6 +1,7 @@
 #include "store.h"
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QLocale>
 #include <OpenWave/OpenWaveIdentity.h>
 #include <OpenWave/OpenWaveXml.h>
@@ -75,6 +76,23 @@ Access access(Service *service, const char *sender, Access wanted)
     return wanted < Write && allowed(service, sender, "contacts.read") ? Read : None;
 }
 
+// The phone's shell, which shows who is calling
+bool isShell(Service *service, const char *sender)
+{
+    g_autoptr(GVariant) reply = g_dbus_connection_call_sync(service->bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+        "GetConnectionCredentials", g_variant_new("(s)", sender), G_VARIANT_TYPE("(a{sv})"), G_DBUS_CALL_FLAGS_NONE, 3000, nullptr, nullptr);
+    if (!reply) return false;
+    g_autoptr(GVariant) fields = g_variant_get_child_value(reply, 0);
+    guint uid, pid;
+    if (!g_variant_lookup(fields, "UnixUserID", "u", &uid) || !g_variant_lookup(fields, "ProcessID", "u", &pid)) return false;
+#ifdef CONTACTS_TESTING
+    QFile shell(qEnvironmentVariable("CONTACTS_SHELL"));
+    return shell.open(QIODevice::ReadOnly) && shell.readAll().toUInt() == pid;
+#else
+    return openwave_current_shell(uid, pid);
+#endif
+}
+
 void fail(GDBusMethodInvocation *call, const Problem &problem)
 {
     const QByteArray name = QByteArray(BusName) + '.' + problem.kind;
@@ -142,6 +160,8 @@ struct Method {
     const char *name;
     Access access;
     void (*run)(Service *, GDBusMethodInvocation *, GVariant *, const QString &id);
+    // Whether the shell may do it without a permission
+    bool shell = false;
 };
 
 void answer(GDBusMethodInvocation *call, GVariant *value = nullptr) { g_dbus_method_invocation_return_value(call, value); }
@@ -172,7 +192,7 @@ const Method methods[] = {
     }},
     {"GetPhoto", Read, [](Service *service, GDBusMethodInvocation *call, GVariant *, const QString &id) {
         answerWithFile(call, sealed(service->store->photo(id)));
-    }},
+    }, true},
     {"SetPhoto", Write, [](Service *service, GDBusMethodInvocation *call, GVariant *arguments, const QString &id) {
         gint32 index;
         g_variant_get_child(arguments, 1, "h", &index);
@@ -189,7 +209,7 @@ const Method methods[] = {
         const QStringList numbers = strings(arguments);
         if (numbers.size() > MostNumbers) throw Problem{"InvalidRequest", QStringLiteral("There are too many numbers")};
         answer(call, g_variant_new("(@a(sss))", service->store->match(numbers)));
-    }},
+    }, true},
     {"ListBooks", Read, [](Service *service, GDBusMethodInvocation *call, GVariant *, const QString &) {
         answer(call, g_variant_new("(@a(ss))", service->store->books()));
     }},
@@ -217,7 +237,7 @@ void called(GDBusConnection *, const char *sender, const char *, const char *, c
     }
     const Method *method = std::find_if(std::begin(methods), std::end(methods), [&](const Method &one) { return !qstrcmp(one.name, name); });
     try {
-        if (access(service, sender, method->access) < method->access)
+        if (!(method->shell && isShell(service, sender)) && access(service, sender, method->access) < method->access)
             throw Problem{"NoAccess", method->access == Write ? QStringLiteral("This application may not change the contacts")
                                                               : QStringLiteral("This application may not see the contacts")};
         // The first argument of these is one contact.

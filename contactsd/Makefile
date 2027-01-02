@@ -2,7 +2,8 @@ NAME := contactsd
 include ../common.mk
 
 WARNINGS := $(STRICT)
-CPPFLAGS_$(NAME) := -std=c++20 -DQT_NO_KEYWORDS $(GLIB_CFLAGS) -isystem $(SYSROOT)/usr/include/gio-unix-2.0 $(call QT_CFLAGS,Core Contacts Versit)
+CPPFLAGS_$(NAME) := -std=c++20 -DQT_NO_KEYWORDS $(GLIB_CFLAGS) -isystem $(SYSROOT)/usr/include/gio-unix-2.0 \
+    -isystem $(SYSROOT)/usr/include/qtcontacts-sqlite-qt6-extensions $(call QT_CFLAGS,Core Contacts Versit)
 
 all: $(OUT)/contactsd
 
