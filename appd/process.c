@@ -207,7 +207,9 @@ static void exited(GPid pid, gint status, gpointer data)
     else appd_emit(m, "ApplicationCrashed", g_variant_new("(si)", app->id, status));
     appd_state(m, app, appd_instance(m, app) ? "Running" : expected ? "Stopped" : "Crashed",
         expected ? "" : "Application exited unexpectedly");
+    g_autofree char *id = g_strdup(app->id);
     appd_registry_scan(m);
+    appd_application_ended(m, id);
     if (m->quitting && !m->instances->len) g_main_loop_quit(m->loop);
 }
 

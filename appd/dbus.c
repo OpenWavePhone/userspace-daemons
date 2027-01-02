@@ -60,13 +60,71 @@ typedef struct {
     GDBusConnection *connection;
     GVariant *parameters;
     GDBusMethodInvocation *call;
-} LibraryGate;
+} HeldLaunch;
 
 static void start_now(Manager *m, const char *ticket, GDBusMethodInvocation *call);
 
+static void resume_launch(HeldLaunch *gate)
+{
+    if (gate->ticket) {
+        Pending *p = g_hash_table_lookup(gate->manager->pending, gate->ticket);
+        if (p) p->created = g_get_monotonic_time();
+    }
+    appd_trace_context(gate->manager, gate->launch_id, gate->launch_requested);
+    if (gate->call) method(gate->connection, gate->sender, gate->path, gate->interface, gate->member, gate->parameters, gate->call, gate->manager);
+    else start_now(gate->manager, gate->ticket, NULL);
+    appd_trace_context(gate->manager, NULL, 0);
+    g_clear_object(&gate->connection); g_clear_object(&gate->call); g_clear_pointer(&gate->parameters, g_variant_unref);
+    g_free(gate->app_id); g_free(gate->sender); g_free(gate->path); g_free(gate->interface); g_free(gate->member); g_free(gate->ticket);
+    g_free(gate->launch_id); g_free(gate);
+}
+
+static HeldLaunch *hold_launch(Manager *m, App *app, const char *ticket, gint64 longest, GDBusConnection *connection, const char *sender,
+    const char *path, const char *interface, const char *member, GVariant *parameters, GDBusMethodInvocation *call)
+{
+    HeldLaunch *gate = g_new0(HeldLaunch, 1);
+    gate->manager = m; gate->app_id = g_strdup(app->id); gate->sender = g_strdup(sender); gate->path = g_strdup(path);
+    gate->interface = g_strdup(interface); gate->member = g_strdup(member); gate->ticket = g_strdup(ticket);
+    if (call) { gate->connection = g_object_ref(connection); gate->parameters = g_variant_ref(parameters); gate->call = g_object_ref(call); }
+    gate->launch_id = g_strdup(ticket ? ticket : m->launch_id); gate->launch_requested = m->launch_requested;
+    gate->asked = g_get_monotonic_time();
+    if (ticket) {
+        Pending *p = g_hash_table_lookup(m->pending, ticket);
+        if (p) p->created = g_get_monotonic_time() + longest * G_TIME_SPAN_SECOND;
+    }
+    return gate;
+}
+
+/* An application that is opened again while it still ends starts as soon as it has ended. */
+static gboolean ending_gate(Manager *m, App *app, const char *ticket, GDBusConnection *connection, const char *sender, const char *path,
+    const char *interface, const char *member, GVariant *parameters, GDBusMethodInvocation *call)
+{
+    Instance *instance = app && !m->quitting ? appd_instance(m, app) : NULL;
+    if (!instance || !instance->stopping) return FALSE;
+    HeldLaunch *gate = hold_launch(m, app, ticket, 30, connection, sender, path, interface, member, parameters, call);
+    appd_trace(1, "app.launch.gate", gate->launch_id, app->id, "ending", "waiting", 0, (guint)instance->pid, "Waiting for the previous process to end");
+    if (!m->held) m->held = g_ptr_array_new();
+    g_ptr_array_add(m->held, gate);
+    return TRUE;
+}
+
+void appd_application_ended(Manager *m, const char *id)
+{
+    for (guint i = 0; m->held && i < m->held->len;) {
+        HeldLaunch *gate = g_ptr_array_index(m->held, i);
+        if (strcmp(gate->app_id, id)) { ++i; continue; }
+        g_ptr_array_remove_index(m->held, i);
+        resume_launch(gate);
+        i = 0;
+        App *app = appd_lookup(m, id);
+        Instance *instance = app ? appd_instance(m, app) : NULL;
+        if (instance && instance->stopping) return;
+    }
+}
+
 static void library_decided(GObject *source, GAsyncResult *result, gpointer data)
 {
-    LibraryGate *gate = data;
+    HeldLaunch *gate = data;
     GVariant *reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, NULL);
     const char *state = "denied";
     if (reply) g_variant_get(reply, "(&s)", &state);
@@ -75,20 +133,12 @@ static void library_decided(GObject *source, GAsyncResult *result, gpointer data
     g_message("appd: library access for %s %s", gate->app_id, state);
     appd_trace(reply ? 1 : 3, "app.launch.gate", gate->launch_id, gate->app_id, "permission", reply ? state : "unavailable",
         gate->asked, 0, "Library access decided");
-    if (gate->ticket) {
-        Pending *p = g_hash_table_lookup(gate->manager->pending, gate->ticket);
-        if (p) p->created = g_get_monotonic_time();
-    }
     if (reply) g_variant_unref(reply);
-    appd_trace_context(gate->manager, gate->launch_id, gate->launch_requested);
-    if (gate->call) method(gate->connection, gate->sender, gate->path, gate->interface, gate->member, gate->parameters, gate->call, gate->manager);
-    else start_now(gate->manager, gate->ticket, NULL);
-    appd_trace_context(gate->manager, NULL, 0);
-    app = appd_lookup(gate->manager, gate->app_id);
+    Manager *m = gate->manager;
+    g_autofree char *id = g_strdup(gate->app_id);
+    resume_launch(gate);
+    app = appd_lookup(m, id);
     if (app) { app->library_decided = FALSE; app->library_granted = FALSE; }
-    g_clear_object(&gate->connection); g_clear_object(&gate->call); g_clear_pointer(&gate->parameters, g_variant_unref);
-    g_free(gate->app_id); g_free(gate->sender); g_free(gate->path); g_free(gate->interface); g_free(gate->member); g_free(gate->ticket);
-    g_free(gate->launch_id); g_free(gate);
 }
 
 /* Without a call it is appd itself that starts the application, and it goes on with start_now. */
@@ -99,17 +149,8 @@ static gboolean library_gate(Manager *m, App *app, const char *ticket, GDBusConn
         || !g_strv_contains((const char *const *)app->permissions, "files.library")) return FALSE;
     char *owner = openwave_service_owner(m->bus, "org.openwave.Permissions", "/run/openwave/permissiond.pid", NULL);
     if (!owner) { app->library_decided = TRUE; app->library_granted = FALSE; return FALSE; }
-    LibraryGate *gate = g_new0(LibraryGate, 1);
-    gate->manager = m; gate->app_id = g_strdup(app->id); gate->sender = g_strdup(sender); gate->path = g_strdup(path);
-    gate->interface = g_strdup(interface); gate->member = g_strdup(member); gate->ticket = g_strdup(ticket);
-    if (call) { gate->connection = g_object_ref(connection); gate->parameters = g_variant_ref(parameters); gate->call = g_object_ref(call); }
-    gate->launch_id = g_strdup(ticket ? ticket : m->launch_id); gate->launch_requested = m->launch_requested;
-    gate->asked = g_get_monotonic_time();
+    HeldLaunch *gate = hold_launch(m, app, ticket, 130, connection, sender, path, interface, member, parameters, call);
     appd_trace(1, "app.launch.gate", gate->launch_id, app->id, "permission", "asking", 0, 0, "Asking for library access");
-    if (ticket) {
-        Pending *p = g_hash_table_lookup(m->pending, ticket);
-        if (p) p->created = g_get_monotonic_time() + 130 * G_TIME_SPAN_SECOND;
-    }
     g_dbus_connection_call(m->bus, owner, "/org/openwave/Permissions", "org.openwave.Permissions1", "AuthorizeLaunch",
         g_variant_new("(ss)", app->id, "files.library"), G_VARIANT_TYPE("(s)"), G_DBUS_CALL_FLAGS_NONE, 130000, NULL, library_decided, gate);
     g_free(owner);
@@ -175,7 +216,9 @@ static void start_now(Manager *m, const char *ticket, GDBusMethodInvocation *cal
     App *app = appd_lookup(m, p->app_id);
     guint process = 0; GError *error = NULL;
     appd_trace_context(m, id, p->requested);
-    if (library_gate(m, app ? appd_launch_target(m, app) : NULL, id, NULL, NULL, NULL, NULL, NULL, NULL, NULL)) {
+    App *target = app ? appd_launch_target(m, app) : NULL;
+    if (ending_gate(m, target, id, NULL, NULL, NULL, NULL, NULL, NULL, NULL)
+        || library_gate(m, target, id, NULL, NULL, NULL, NULL, NULL, NULL, NULL)) {
         if (call) g_dbus_method_invocation_return_value(call, g_variant_new("(u)", 0));
         appd_trace_context(m, NULL, 0); return;
     }
@@ -536,7 +579,9 @@ static void method(GDBusConnection *connection, const char *sender, const char *
             else appd_trace(1, "app.launch.cancel", ticket, p->app_id, "commit", "cancelled", p->requested, 0, "Compositor cancelled the launch");
         }
         appd_trace_context(m, ticket, p->requested);
-        if (!strcmp(member, "CommitLaunch") && library_gate(m, app ? appd_launch_target(m, app) : NULL, ticket, connection, sender, path, interface, member, parameters, call)) {
+        App *target = app && !strcmp(member, "CommitLaunch") ? appd_launch_target(m, app) : NULL;
+        if (target && (ending_gate(m, target, ticket, connection, sender, path, interface, member, parameters, call)
+            || library_gate(m, target, ticket, connection, sender, path, interface, member, parameters, call))) {
             appd_trace_context(m, NULL, 0); return;
         }
         if (!strcmp(member, "CommitLaunch")) {
@@ -598,7 +643,9 @@ static void method(GDBusConnection *connection, const char *sender, const char *
                 g_free(launch);
                 appd_trace(1, "app.launch.request", m->launch_id, app->id, "request", "direct", 0, 0, "Compositor requested a launch");
             }
-            if (library_gate(m, appd_launch_target(m, app), NULL, connection, sender, path, interface, member, parameters, call)) {
+            App *target = appd_launch_target(m, app);
+            if (ending_gate(m, target, NULL, connection, sender, path, interface, member, parameters, call)
+                || library_gate(m, target, NULL, connection, sender, path, interface, member, parameters, call)) {
                 appd_trace_context(m, NULL, 0); g_strfreev(arguments); return;
             }
             if (!appd_launch(m, app, arguments, &error)) {

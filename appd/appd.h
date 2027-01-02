@@ -112,6 +112,7 @@ struct Manager {
     char *permission_correlation;
     guint64 services_sequence;
     GHashTable *pending;
+    GPtrArray *held; /* launches that wait for the previous process of the application to end */
     char *session;
     char *details_request;
     gint64 details_time;
@@ -138,6 +139,7 @@ gboolean appd_verified_file(const char *path, gboolean executable, GError **erro
 void appd_registry_scan(Manager *manager);
 void appd_android_support_scan(Manager *manager, GHashTable *candidates);
 App *appd_launch_target(Manager *manager, App *app);
+void appd_application_ended(Manager *manager, const char *id);
 gboolean appd_system_bundle(const char *name);
 const char *appd_settings_link(App *app);
 void appd_registry_watch(Manager *manager);

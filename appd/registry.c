@@ -64,7 +64,7 @@ gboolean appd_configuration(Manager *m, const char *path, GError **error)
     m->runtime = g_key_file_get_string(config, "Execution", "RuntimeDirectory", NULL);
     if (!m->runtime) m->runtime = g_strdup("/run/ocean");
     gint deadline = g_key_file_get_integer(config, "Execution", "ShutdownTimeoutMs", NULL);
-    m->shutdown_ms = deadline ? CLAMP(deadline, 100, 30000) : 2500;
+    m->shutdown_ms = deadline ? CLAMP(deadline, 100, 30000) : 5000;
     gint limit = g_key_file_get_integer(config, "Isolation", "MaxProcesses", NULL);
     m->pids_max = limit ? CLAMP(limit, 64, 65536) : 512;
     char *language = g_key_file_get_string(config, "Desktop", "Language", NULL);

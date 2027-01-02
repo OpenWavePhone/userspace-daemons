@@ -80,8 +80,12 @@ but Ocean no longer serves a competing registry there.
 
 PID-specific `ApplicationChannel` sockets keep their activation/quit JSON
 protocol. appd verifies both peer UID and PID and bounds replies/timeouts.
-Activation retries while an endpoint starts. Settings has no quit endpoint and
-falls back to SIGTERM. Browser-to-Files delivery uses the existing Files handler.
+Activation retries while an endpoint starts. An application that still starts has
+no quit endpoint yet and gets SIGTERM; the SDK turns that into an ordinary quit.
+Browser-to-Files delivery uses the existing Files handler.
+
+An application that is opened again while it still ends isn't refused. The launch
+waits, and appd starts it as soon as the previous process has ended.
 
 ## Remembered Android applications
 
@@ -192,7 +196,7 @@ launch path. Missing Bubblewrap or failed namespace construction rejects launch;
 there is no fallback to running an ordinary app without its namespace sandbox.
 
 Shutdown requests graceful Qt quit, falls back to SIGTERM when unavailable, and
-forces SIGKILL after `ShutdownTimeoutMs` (2500 by default, bounded 100–30000).
+forces SIGKILL after `ShutdownTimeoutMs` (5000 by default, bounded 100–30000).
 Normal exit and crashes clean remaining groups, sockets and PID-named previews.
 appd is a child subreaper. A GLib-integrated signalfd reaper monitors leaders and
 adopted helpers together, avoiding competing waitpid owners.
