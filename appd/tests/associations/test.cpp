@@ -224,6 +224,27 @@ int main(int argc, char **argv) {
     CHECK(runnable && g_str_has_suffix(runnable->argv[0], "/sh") && !g_strcmp0(runnable->argv[1], "-c")
         && !g_strcmp0(runnable->argv[2], "echo hi") && !runnable->argv[3]);
     CHECK(console && !console->visible && !*console->argv[0]);
+    const QString published = storage.filePath(".local/share/applications/");
+    const QString own = readText(published + "userland.desktop");
+    appd_desktop_sync_user(&m);
+    CHECK(readText(published + "runnable.desktop").contains("\nExec=/System/Services/openwave-launch org.openwave.linux.runnable\n"));
+    CHECK(!readText(published + "runnable.desktop").contains("NoDisplay"));
+    CHECK(readText(published + "editor.desktop").contains("\nExec=/System/Services/openwave-launch org.openwave.linux.editor\n"));
+    CHECK(readText(published + "editor.desktop").contains("\nNoDisplay=true\n") && !readText(published + "editor.desktop").contains("MimeType"));
+    CHECK(readText(published + "console.desktop").contains("\nNoDisplay=true\n"));
+    CHECK(readText(published + "org.test.other.desktop").contains("\nOnlyShowIn=OpenWave;\n"));
+    CHECK(readText(published + "org.test.other.desktop").contains("\nExec=" + launcher("org.test.other") + "\n"));
+    CHECK(readText(published + "org.test.viewer.desktop").contains("Name=Impostor"));
+    CHECK(!own.isEmpty() && readText(published + "userland.desktop") == own);
+    CHECK(!QFile::exists(published + "hidden.desktop") && !QFile::exists(published + "org.test.custom.desktop"));
+    CHECK(readText(published + "mimeinfo.cache").contains("\nimage/png=org.test.other.desktop;\n"));
+    /* appd's own copies must not take the place of the programs that they lead to. */
+    rescan(m); reload();
+    runnable = appd_app_for_desktop_id(&m, "runnable.desktop"); console = appd_app_for_desktop_id(&m, "console.desktop");
+    CHECK(runnable && runnable->linux_app && runnable->visible && g_str_has_suffix(runnable->argv[0], "/sh"));
+    CHECK(console && !console->visible && !*console->argv[0]);
+    CHECK(editor && editor->linux_app && !editor->visible);
+    CHECK(other && !g_strcmp0(other->argv[0], "/bin/true") && other->visible);
     CHECK(!g_strcmp0(appd_app_for_desktop_id(&m, "org.test.viewer.desktop")->id, "org.test.viewer"));
     CHECK(!appd_handler_valid(&m, "pdf", editor->id));
     CHECK(!appd_handler_valid(&m, "pdf", userland->id));
@@ -277,6 +298,11 @@ int main(int argc, char **argv) {
     const qint64 entryTime = QFileInfo(readerEntry).lastModified().toMSecsSinceEpoch();
     appd_desktop_sync_android(&m);
     CHECK(QFileInfo(readerEntry).lastModified().toMSecsSinceEpoch() == entryTime);
+    QFile::remove(published + "waydroid.com.example.reader.desktop");
+    appd_desktop_sync_user(&m);
+    const QString reader = readText(published + "waydroid.com.example.reader.desktop");
+    CHECK(reader.contains("\nExec=/System/Services/openwave-launch org.openwave.android.com.example.reader %u\n"));
+    CHECK(reader.contains("\nIcon=" + readerIcon + "\n") && reader.contains("\nMimeType=x-scheme-handler/reader;\n"));
     g_hash_table_steal(m.android_apps, tricky->id);
     appd_desktop_sync_android(&m);
     CHECK(QFile::exists(readerEntry) && !QFile::exists(otherEntry));

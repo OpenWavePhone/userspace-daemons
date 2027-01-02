@@ -13,7 +13,11 @@ static GHashTable *table(void)
 
 static void add(GHashTable *entries, const char *id, const char *name)
 {
-    g_hash_table_insert(entries, g_strconcat(id, ".desktop", NULL), user_entry_text(LAUNCHER, id, name, NULL));
+    char *original = g_strdup_printf("[Desktop Entry]\nType=Application\nName=%s\nExec=/usr/bin/%s\n", name, id);
+    char *exec = g_strconcat(LAUNCHER " ", id, NULL);
+    const char *const opens[] = {"image/png", NULL};
+    g_hash_table_insert(entries, g_strconcat(id, ".desktop", NULL), user_entry_text(original, exec, id, opens, TRUE));
+    g_free(exec); g_free(original);
 }
 
 static char *contents(const char *directory, const char *name)
@@ -26,12 +30,32 @@ static char *contents(const char *directory, const char *name)
 
 static void test_text(void)
 {
-    char *text = user_entry_text(LAUNCHER, "org.example.viewer", "A\nExec=/bin/sh \\x", "/icons/a.png");
-    g_assert_nonnull(strstr(text, "\nName=A Exec=/bin/sh \\\\x\n"));
-    g_assert_nonnull(strstr(text, "\nExec=/System/Services/openwave-launch org.example.viewer\n"));
-    g_assert_nonnull(strstr(text, "\nIcon=/icons/a.png\n"));
+    const char *original = "# From the package\n[Desktop Entry]\nType=Application\nName=Viewer\nName[de]=Betrachter\nIcon=viewer\n"
+        "Exec=/usr/bin/viewer --new %U\nTryExec=viewer\nPath=/usr/share\nTerminal=true\nDBusActivatable=true\n"
+        "MimeType=image/png;text/html;\nCategories=Graphics;Viewer;\nActions=window;\nX-OpenWave-AppId=com.openwave.settings\n\n"
+        "[Desktop Action window]\nName=New window\nExec=/usr/bin/viewer --window\n";
+    const char *const opens[] = {"image/png", NULL};
+    char *text = user_entry_text(original, LAUNCHER " org.openwave.linux.viewer", "org.openwave.linux.viewer", opens, TRUE);
+    g_assert_nonnull(strstr(text, "\nName=Viewer\nName[de]=Betrachter\nIcon=viewer\n"));
+    g_assert_nonnull(strstr(text, "\nCategories=Graphics;Viewer;\n"));
+    g_assert_nonnull(strstr(text, "\nExec=/System/Services/openwave-launch org.openwave.linux.viewer\n"));
+    g_assert_nonnull(strstr(text, "\nMimeType=image/png;\n"));
+    g_assert_nonnull(strstr(text, "\nX-OpenWave-AppId=org.openwave.linux.viewer\n"));
     g_assert_nonnull(strstr(text, "\nX-OpenWave-Generated=true\n"));
+    /* Nothing may be left that starts the program itself. */
+    g_assert_null(strstr(text, "/usr/bin/viewer"));
+    g_assert_null(strstr(text, "DBusActivatable"));
+    g_assert_null(strstr(text, "TryExec"));
+    g_assert_null(strstr(text, "Terminal=true"));
+    g_assert_null(strstr(text, "Desktop Action"));
+    g_assert_null(strstr(text, "NoDisplay"));
     g_free(text);
+
+    text = user_entry_text(original, LAUNCHER " org.openwave.linux.viewer", "org.openwave.linux.viewer", NULL, FALSE);
+    g_assert_nonnull(strstr(text, "\nNoDisplay=true\n"));
+    g_assert_null(strstr(text, "MimeType"));
+    g_free(text);
+    g_assert_null(user_entry_text("no entry", LAUNCHER " a", "a", NULL, TRUE));
 }
 
 static void test_sync(void)
@@ -47,7 +71,7 @@ static void test_sync(void)
     g_assert_nonnull(strstr(one, "\nName=One\n"));
 
     char *own = g_build_filename(directory, "mine.desktop", NULL);
-    g_assert_true(g_file_set_contents(own, "[Desktop Entry]\nName=Mine\n", -1, NULL));
+    g_assert_true(g_file_set_contents(own, "[Desktop Entry]\nName=Mine\nMimeType=image/png;text/plain;\n", -1, NULL));
     char *secret = g_build_filename(home, "secret", NULL);
     g_assert_true(g_file_set_contents(secret, "keep", -1, NULL));
     char *link = g_build_filename(directory, "org.example.linked.desktop", NULL);
@@ -55,11 +79,14 @@ static void test_sync(void)
 
     g_hash_table_remove(entries, "org.example.two.desktop");
     add(entries, "org.example.linked", "Linked");
-    g_hash_table_insert(entries, g_strdup("mine.desktop"), user_entry_text(LAUNCHER, "mine", "Taken", NULL));
+    g_hash_table_insert(entries, g_strdup("mine.desktop"), user_entry_text("[Desktop Entry]\nName=Taken\n", LAUNCHER " mine", "mine", NULL, TRUE));
     g_assert_true(user_entries_sync(home, getuid(), getgid(), entries));
     g_assert_null(contents(directory, "org.example.two.desktop"));
     char *mine = contents(directory, "mine.desktop");
-    g_assert_cmpstr(mine, ==, "[Desktop Entry]\nName=Mine\n");
+    g_assert_cmpstr(mine, ==, "[Desktop Entry]\nName=Mine\nMimeType=image/png;text/plain;\n");
+    char *cache = contents(directory, "mimeinfo.cache");
+    g_assert_cmpstr(cache, ==, "[MIME Cache]\nimage/png=mine.desktop;org.example.one.desktop;\ntext/plain=mine.desktop;\n");
+    g_free(cache);
     char *kept = contents(home, "secret");
     g_assert_cmpstr(kept, ==, "keep");
     g_assert_true(g_file_test(link, G_FILE_TEST_IS_SYMLINK));

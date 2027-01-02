@@ -133,7 +133,7 @@ static gboolean start_pending(Manager *m, const char *ticket, Pending *p, guint 
 {
     App *app = appd_lookup(m, p->app_id);
     gboolean launched = FALSE; GError *failed = NULL;
-    if (app && p->file_call) {
+    if (app && p->file_type) {
         GVariant *resolved = appd_resolve_file(m, p->arguments[0], &failed);
         if (resolved) {
             const char *type; g_variant_get_child(resolved, 0, "&s", &type);
@@ -188,6 +188,21 @@ static void start_now(Manager *m, const char *ticket, GDBusMethodInvocation *cal
     }
     appd_trace_context(m, NULL, 0);
     g_hash_table_remove(m->pending, id);
+}
+
+/* Another shell passes a file on the command line. The application gets a copy of it, as it does from Files.
+ * Only for the session itself: an application must not be able to hand the user's files to another one. */
+static char *session_file(Manager *m, App *app, char **arguments)
+{
+    if (app->android || app->linux_app || appd_trusted_app(app) || !arguments || !arguments[0] || arguments[1] || arguments[0][0] != '/')
+        return NULL;
+    GVariant *resolved = appd_resolve_file(m, arguments[0], NULL);
+    if (!resolved) return NULL;
+    g_variant_ref_sink(resolved);
+    const char *type; g_variant_get_child(resolved, 0, "&s", &type);
+    char *result = appd_handler_valid(m, type, app->id) ? g_strdup(type) : NULL;
+    g_variant_unref(resolved);
+    return result;
 }
 
 /* A registered shell shows one opening at a time. Without one, only the same application has to wait for itself. */
@@ -596,6 +611,7 @@ static void method(GDBusConnection *connection, const char *sender, const char *
             failure(call, "An application launch handoff is already pending");
         } else {
             Pending *p = g_new0(Pending, 1); p->app_id = g_strdup(id); p->arguments = g_strdupv(arguments);
+            if (session_launch(m, uid, pid, member)) p->file_type = session_file(m, app, arguments);
             request_launch(m, p, "requested", m->renderer ? "Launch requested; waiting for the shell" : "Launch requested", call);
         }
     } else failure(call, "Unsupported application operation");

@@ -565,6 +565,7 @@ GPtrArray *desktop_scan(const DesktopPaths *paths)
     GHashTable *done = g_hash_table_new(g_str_hash, g_str_equal);
     for (guint i = 0; i < all->len; ++i) {
         DesktopEntry *entry = g_ptr_array_index(all, i);
+        if (entry->user_source && entry->generated) continue; /* appd's own copy for other shells */
         if (g_hash_table_contains(done, entry->id)) continue;
         g_hash_table_add(done, entry->id);
         DesktopEntry *pick = entry;

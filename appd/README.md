@@ -10,6 +10,28 @@ Applications are discovered from desktop entries; `/System/Applications`
 and `/Applications` hold the verified manifests that decide how an entry may run. Full application IDs replace the previous short IDs. Desktop entries
 call `/System/Services/openwave-launch` with an ID and are not launch metadata.
 
+## Entries for other shells
+
+Ocean asks appd to start an application. Other shells run the `Exec` line of its
+desktop entry themselves, so every entry they find has to lead back to appd.
+The system applications ship such entries in `/usr/share/applications`. For all
+others appd writes a copy to `~/.local/share/applications`, which comes first:
+
+- Applications in `/Applications`: their own entry.
+- Android applications: name, icon, categories and the links they open.
+- Ordinary Linux programs: their entry with its name, translations and icon, but
+  `Exec` runs `openwave-launch org.openwave.linux.NAME`. Actions, D-Bus activation
+  and file types are left out, because appd can't pass those on. A program that
+  appd can't start gets `NoDisplay=true`.
+
+The copies carry `X-OpenWave-Generated=true` and appd never reads them back. It
+doesn't touch entries that the user made. `mimeinfo.cache` in the same directory
+lists the applications for each file type, because GLib reads only that.
+
+When a shell opens a single file with `openwave-launch ID PATH`, the application
+gets a private copy, as it does from Files. This works only from the session
+itself, not for one application opening another.
+
 ## D-Bus and public SDK
 
 System service: `org.openwave.Applications`; object:

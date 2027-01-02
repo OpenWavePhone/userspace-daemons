@@ -8,29 +8,36 @@
 #include <unistd.h>
 
 #define ENTRY_LIMIT 65536
+#define GROUP "Desktop Entry"
 #define MARKER "\nX-OpenWave-Generated=true\n"
+#define CACHE "mimeinfo.cache"
 
-static void append_value(GString *text, const char *value)
+char *user_entry_text(const char *original, const char *exec, const char *app_id, const char *const *opens, gboolean shown)
 {
-    for (const char *c = value; c && *c; ++c) {
-        if ((unsigned char)*c < 32 || *c == 127) g_string_append_c(text, ' ');
-        else if (*c == '\\') g_string_append(text, "\\\\");
-        else g_string_append_c(text, *c);
+    GKeyFile *file = g_key_file_new();
+    if (!g_key_file_load_from_data(file, original, -1, G_KEY_FILE_KEEP_TRANSLATIONS, NULL) || !g_key_file_has_group(file, GROUP)) {
+        g_key_file_unref(file);
+        return NULL;
     }
-}
-
-char *user_entry_text(const char *launcher, const char *app_id, const char *name, const char *icon)
-{
-    GString *text = g_string_new("[Desktop Entry]\nType=Application\nVersion=1.0\nName=");
-    append_value(text, name && *name ? name : app_id);
-    g_string_append_printf(text, "\nExec=%s %s\n", launcher, app_id);
-    if (icon) {
-        g_string_append(text, "Icon=");
-        append_value(text, icon);
-        g_string_append_c(text, '\n');
-    }
-    g_string_append_printf(text, "Terminal=false\nX-OpenWave-AppId=%s" MARKER, app_id);
-    return g_string_free(text, FALSE);
+    /* Actions and D-Bus activation would start the program without appd. */
+    char **groups = g_key_file_get_groups(file, NULL);
+    for (char **group = groups; *group; ++group)
+        if (strcmp(*group, GROUP)) g_key_file_remove_group(file, *group, NULL);
+    g_strfreev(groups);
+    static const char *const dropped[] = {"Actions", "DBusActivatable", "TryExec", "Path", "MimeType"};
+    for (guint i = 0; i < G_N_ELEMENTS(dropped); ++i) g_key_file_remove_key(file, GROUP, dropped[i], NULL);
+    g_key_file_set_string(file, GROUP, "Exec", exec);
+    if (opens && *opens) g_key_file_set_string_list(file, GROUP, "MimeType", opens, g_strv_length((char **)opens));
+    g_key_file_set_boolean(file, GROUP, "Terminal", FALSE);
+    g_key_file_set_boolean(file, GROUP, "StartupNotify", FALSE);
+    if (!shown) g_key_file_set_boolean(file, GROUP, "NoDisplay", TRUE);
+    g_key_file_set_string(file, GROUP, "X-OpenWave-AppId", app_id);
+    g_key_file_set_boolean(file, GROUP, "X-OpenWave-Generated", TRUE);
+    gsize length = 0;
+    char *text = g_key_file_to_data(file, &length, NULL);
+    g_key_file_unref(file);
+    if (length >= ENTRY_LIMIT) g_clear_pointer(&text, g_free);
+    return text;
 }
 
 static int enter(int parent, const char *name, uid_t uid, gid_t gid)
@@ -86,19 +93,80 @@ static gboolean write_entry(int directory, const char *name, const char *text, u
     return okay;
 }
 
-static void remove_stale(int directory, GHashTable *entries)
+static gint compare_names(gconstpointer a, gconstpointer b)
 {
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+static GPtrArray *entry_names(int directory)
+{
+    GPtrArray *names = g_ptr_array_new_with_free_func(g_free);
     int copy = openat(directory, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     DIR *stream = copy >= 0 ? fdopendir(copy) : NULL;
-    if (!stream) { if (copy >= 0) close(copy); return; }
+    if (!stream) { if (copy >= 0) close(copy); return names; }
     struct dirent *item;
-    while ((item = readdir(stream))) {
-        if (!g_str_has_suffix(item->d_name, ".desktop") || g_hash_table_contains(entries, item->d_name)) continue;
-        char *text = read_entry(directory, item->d_name);
-        if (text && strstr(text, MARKER)) unlinkat(directory, item->d_name, 0);
+    while ((item = readdir(stream)))
+        if (item->d_name[0] != '.' && g_str_has_suffix(item->d_name, ".desktop")) g_ptr_array_add(names, g_strdup(item->d_name));
+    closedir(stream);
+    g_ptr_array_sort(names, compare_names);
+    return names;
+}
+
+static gboolean remove_stale(int directory, GHashTable *entries)
+{
+    gboolean removed = FALSE;
+    GPtrArray *names = entry_names(directory);
+    for (guint i = 0; i < names->len; ++i) {
+        const char *name = g_ptr_array_index(names, i);
+        if (g_hash_table_contains(entries, name)) continue;
+        char *text = read_entry(directory, name);
+        if (text && strstr(text, MARKER)) removed |= !unlinkat(directory, name, 0);
         g_free(text);
     }
-    closedir(stream);
+    g_ptr_array_unref(names);
+    return removed;
+}
+
+static gint compare_types(gconstpointer a, gconstpointer b, gpointer data)
+{
+    (void)data;
+    return strcmp(a, b);
+}
+
+/* What update-desktop-database would write. GLib finds the applications for a file type only through this list. */
+static gboolean write_cache(int directory, uid_t uid, gid_t gid)
+{
+    GTree *types = g_tree_new_full(compare_types, NULL, g_free, NULL);
+    GPtrArray *names = entry_names(directory);
+    for (guint i = 0; i < names->len; ++i) {
+        const char *name = g_ptr_array_index(names, i);
+        char *text = read_entry(directory, name);
+        GKeyFile *file = g_key_file_new();
+        char **list = text && g_key_file_load_from_data(file, text, -1, G_KEY_FILE_NONE, NULL)
+            ? g_key_file_get_string_list(file, GROUP, "MimeType", NULL, NULL) : NULL;
+        for (char **type = list; type && *type; ++type) {
+            if (!**type || strpbrk(*type, "=[]\n")) continue;
+            GString *ids = g_tree_lookup(types, *type);
+            if (!ids) g_tree_insert(types, g_strdup(*type), ids = g_string_new(NULL));
+            g_string_append_printf(ids, "%s;", name);
+        }
+        g_strfreev(list);
+        g_key_file_unref(file);
+        g_free(text);
+    }
+    g_ptr_array_unref(names);
+    GString *cache = g_string_new("[MIME Cache]\n");
+    for (GTreeNode *node = g_tree_node_first(types); node; node = g_tree_node_next(node)) {
+        GString *ids = g_tree_node_value(node);
+        g_string_append_printf(cache, "%s=%s\n", (char *)g_tree_node_key(node), ids->str);
+        g_string_free(ids, TRUE);
+    }
+    g_tree_unref(types);
+    char *current = read_entry(directory, CACHE);
+    gboolean okay = !g_strcmp0(current, cache->str) || write_entry(directory, CACHE, cache->str, uid, gid);
+    g_free(current);
+    g_string_free(cache, TRUE);
+    return okay;
 }
 
 gboolean user_entries_sync(const char *home, uid_t uid, gid_t gid, GHashTable *entries)
@@ -111,7 +179,7 @@ gboolean user_entries_sync(const char *home, uid_t uid, gid_t gid, GHashTable *e
         directory = next;
     }
     if (directory < 0) return FALSE;
-    gboolean okay = TRUE;
+    gboolean okay = TRUE, changed = FALSE;
     GHashTableIter iter;
     gpointer name, text;
     g_hash_table_iter_init(&iter, entries);
@@ -120,10 +188,11 @@ gboolean user_entries_sync(const char *home, uid_t uid, gid_t gid, GHashTable *e
         gboolean exists = !fstatat(directory, name, &st, AT_SYMLINK_NOFOLLOW);
         char *current = exists ? read_entry(directory, name) : NULL;
         gboolean ours = !exists || (current && strstr(current, MARKER));
-        if (ours && g_strcmp0(current, text)) okay = write_entry(directory, name, text, uid, gid) && okay;
+        if (ours && g_strcmp0(current, text)) { okay = write_entry(directory, name, text, uid, gid) && okay; changed = TRUE; }
         g_free(current);
     }
-    remove_stale(directory, entries);
+    changed |= remove_stale(directory, entries);
+    if (changed || faccessat(directory, CACHE, F_OK, AT_SYMLINK_NOFOLLOW)) okay = write_cache(directory, uid, gid) && okay;
     close(directory);
     return okay;
 }

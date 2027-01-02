@@ -311,15 +311,49 @@ void appd_desktop_attach_android(Manager *m)
     }
 }
 
-static void add_user_entry(GHashTable *entries, App *app)
+static char *entry_text(App *app, const char *bundle);
+static char *android_entry_text(App *app, const char *icon_path);
+
+static DesktopEntry *entry_of(Manager *m, App *app)
 {
-    if (!app->id || app->removing || app->linux_app || !app->visible || !strcmp(app->id, "com.openwave.shell")) return;
+    for (guint i = 0; app->desktop_id && m->desktop_entries && i < m->desktop_entries->len; ++i) {
+        DesktopEntry *entry = g_ptr_array_index(m->desktop_entries, i);
+        if (!strcmp(entry->id, app->desktop_id)) return entry;
+    }
+    return NULL;
+}
+
+/* Ocean asks appd to start an application, but other shells run the Exec line of its entry themselves.
+ * Entries of the image that lead to appd already are left alone. */
+static void add_user_entry(Manager *m, GHashTable *entries, App *app)
+{
+    if (!app->id || app->removing || (!app->linux_app && !app->visible) || !strcmp(app->id, "com.openwave.shell")) return;
+    DesktopEntry *entry = app->android ? NULL : entry_of(m, app);
+    if ((entry && entry->user_source) || (app->linux_app && !entry)) return;
     char *file = app->desktop_id && *app->desktop_id ? g_strdup(app->desktop_id) : g_strconcat(app->id, ".desktop", NULL);
     char *system = g_build_filename(APPD_SYSTEM_ENTRIES, file, NULL);
-    if (desktop_id_valid(file) && !g_file_test(system, G_FILE_TEST_EXISTS)) {
-        char *icon = app->icon && g_str_has_prefix(app->icon, "file://") ? g_filename_from_uri(app->icon, NULL, NULL) : NULL;
-        g_hash_table_insert(entries, g_strdup(file), user_entry_text(LAUNCHER, app->id, app->name, icon));
-        g_free(icon);
+    if (desktop_id_valid(file) && (app->linux_app || !g_file_test(system, G_FILE_TEST_EXISTS))) {
+        char *original = NULL, *exec = NULL;
+        GPtrArray *opens = g_ptr_array_new_with_free_func(g_free);
+        if (app->android) {
+            char *name = g_strdup_printf("waydroid.%s.png", app->package);
+            char *icon = g_build_filename(APPD_ANDROID_ROOT, "share", "icons", name, NULL);
+            original = android_entry_text(app, g_file_test(icon, G_FILE_TEST_IS_REGULAR) ? icon : NULL);
+            g_free(icon); g_free(name);
+            for (char **scheme = app->schemes; scheme && *scheme; ++scheme)
+                g_ptr_array_add(opens, g_strconcat("x-scheme-handler/", *scheme, NULL));
+            exec = g_strdup_printf("%s %s%s", LAUNCHER, app->id, opens->len ? " %u" : "");
+        } else {
+            if (!entry || !g_file_get_contents(entry->path, &original, NULL, NULL)) original = entry_text(app, "");
+            for (char **type = !app->linux_app && app->paths && entry ? entry->mime_types : NULL; type && *type; ++type)
+                g_ptr_array_add(opens, g_strdup(*type));
+            exec = app->linux_app || !entry ? g_strdup_printf("%s %s", LAUNCHER, app->id) : g_strdup(entry->exec);
+        }
+        g_ptr_array_add(opens, NULL);
+        gboolean startable = !app->linux_app || (*app->argv[0] && desktop_entry_try_exec_ok(entry));
+        char *text = user_entry_text(original, exec, app->id, (const char *const *)opens->pdata, startable);
+        if (text) g_hash_table_insert(entries, g_strdup(file), text);
+        g_ptr_array_unref(opens); g_free(exec); g_free(original);
     }
     g_free(system);
     g_free(file);
@@ -334,7 +368,7 @@ void appd_desktop_sync_user(Manager *m)
         GHashTableIter iter; gpointer value;
         if (!tables[i]) continue;
         g_hash_table_iter_init(&iter, tables[i]);
-        while (g_hash_table_iter_next(&iter, NULL, &value)) add_user_entry(entries, value);
+        while (g_hash_table_iter_next(&iter, NULL, &value)) add_user_entry(m, entries, value);
     }
     if (!user_entries_sync(m->home, m->uid, m->gid, entries))
         g_warning("appd: could not write the desktop entries in %s/.local/share/applications", m->home);
