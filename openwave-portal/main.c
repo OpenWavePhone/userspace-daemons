@@ -234,6 +234,14 @@ static const char *audio_type(const char *header, gsize length, const char *path
     return NULL;
 }
 
+/* The same goes for contacts: without the database a card is only a text. */
+static const char *card_type(const char *header, gsize length)
+{
+    if (length >= 3 && !memcmp(header, "\xef\xbb\xbf", 3)) { header += 3; length -= 3; }
+    while (length && g_ascii_isspace(*header)) { ++header; --length; }
+    return length >= 11 && !g_ascii_strncasecmp(header, "BEGIN:VCARD", 11) ? "text/vcard" : NULL;
+}
+
 static gboolean allowed_type(Request *request, const char *path)
 {
     if (!request->mime_types || !request->mime_types[0]) return TRUE;
@@ -256,16 +264,16 @@ static gboolean allowed_type(Request *request, const char *path)
         known = "image/webp";
     else if (length >= 4 && memcmp(header, "\xed\xab\xee\xdb", 4) == 0)
         known = "application/x-rpm";
-    else
-        known = audio_type(header, length, path);
+    else if (!(known = audio_type(header, length, path)))
+        known = card_type(header, length);
     gboolean uncertain = FALSE;
     char *content_type = known ? NULL : g_content_type_guess(path,
         (const guchar *) header, length, &uncertain);
     char *guessed = content_type ? g_content_type_get_mime_type(content_type) : NULL;
     const char *mime = known ? known : guessed;
-    /* The guess may only go by the file's name, so these have to pass audio_type(). */
+    /* The guess may only go by the file's name, so these have to pass audio_type() or card_type(). */
     if (!known && mime && (g_str_equal(mime, "audio/mpeg") || g_str_equal(mime, "audio/ogg")
-            || g_str_equal(mime, "audio/mp4"))) mime = NULL;
+            || g_str_equal(mime, "audio/mp4") || g_str_equal(mime, "text/vcard"))) mime = NULL;
     gboolean accepted = FALSE;
     for (char **allowed = request->mime_types; mime && *allowed; ++allowed) {
         const char *star = strchr(*allowed, '*');

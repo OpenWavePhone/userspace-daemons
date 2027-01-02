@@ -122,6 +122,18 @@ for name in video.ogg video.mp4 text.mp3; do
     check "isn't $name" too_bad InvalidSelection "$files/$name"
     check "cancelling it" cancel
 done
+printf 'BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Ada\r\nEND:VCARD\r\n' > "$files/people.vcf"
+printf '\xef\xbb\xbf\r\nbegin:vcard\r\nend:vcard\r\n' > "$files/old.vcf"
+printf 'BEGIN:VCALENDAR\r\n' > "$files/days.vcf"
+cards="'mime_types': <['text/vcard', 'text/x-vcard']>"
+for name in people.vcf old.vcf; do
+    check "contacts" open_with OpenFile "$cards"
+    check "like $name" complete "$files/$name"
+    check "arrive" takes $name
+done
+check "contacts" open_with OpenFile "$cards"
+check "aren't a calendar" too_bad InvalidSelection "$files/days.vcf"
+check "cancelling it" cancel
 for type in 'image/p*' 'image/**' '*/png' image/; do
     check "$type is no type" refused InvalidRequest OpenFile "'mime_types': <['$type']>"
 done
